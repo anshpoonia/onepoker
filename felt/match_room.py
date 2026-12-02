@@ -53,6 +53,7 @@ class MatchRoom(BaseRoom):
     Engine = None  # engine class (must have from_dict)
     ENGINE_ERRORS: tuple = ()  # engine exceptions that mean "illegal move"
     LEFT_TEXT = "{name} left the game"
+    BOT_DELAY = 1.0  # a seat with no player behind it (a robot) moves after this long
 
     # ------------------------------------------------------------ hooks
 
@@ -71,6 +72,19 @@ class MatchRoom(BaseRoom):
 
     def on_game_over(self, winner) -> None:
         """Extra bookkeeping when a game ends (winner may be None)."""
+
+    def match_winners(self, m) -> list:
+        """Player ids credited with the win (teams return several)."""
+        return [m.winner] if m and m.winner else []
+
+    def win_text(self, winners: list) -> str | None:
+        if not winners:
+            return None
+        return f"🏆 {self._name(winners[0])} wins game {self.game_no}!"
+
+    def participants(self, seated: list) -> list:
+        """Who is actually dealt into a new game (all seated players by default)."""
+        return seated
 
     @classmethod
     def validate_settings(cls, settings: dict) -> None:
@@ -183,7 +197,7 @@ class MatchRoom(BaseRoom):
         self.paused = False
         self.winner_id = None
         self.game_no += 1
-        for p in seated:
+        for p in self.participants(seated):
             p.played += 1
             p.missed = 0
             if p.away == "timeout":
@@ -302,12 +316,14 @@ class MatchRoom(BaseRoom):
         self.status = "over"
         self.paused = False
         m = self.match
-        winner = self.players.get(m.winner) if m and m.winner else None
-        self.winner_id = winner.id if winner else None
-        if winner:
-            winner.wins += 1
-            self._log(f"🏆 {winner.name} wins game {self.game_no}!", kind="win", pid=winner.id)
-        self.on_game_over(winner)
+        winners = [w for w in self.match_winners(m) if w in self.players]
+        self.winner_id = winners[0] if winners else None
+        for w in winners:
+            self.players[w].wins += 1
+        text = self.win_text(winners)
+        if text:
+            self._log(text, kind="win", pid=winners[0] if winners else None)
+        self.on_game_over(self.players.get(self.winner_id) if self.winner_id else None)
 
     def _sync_timers(self) -> None:
         m = self.match
@@ -328,7 +344,7 @@ class MatchRoom(BaseRoom):
         deadline = None if self.paused else self._turn_base
         if not self.paused:
             if actor is None:
-                deadline = now + 1.0
+                deadline = self.turn_started + self.BOT_DELAY
             elif actor.away:
                 auto = self.turn_started + AWAY_DELAY
                 deadline = auto if deadline is None else min(deadline, auto)
@@ -353,8 +369,13 @@ class MatchRoom(BaseRoom):
             self._sync_timers()
             return
         p = self.players.get(actor_id)
-        name = p.name if p else "Someone"
-        was_away = bool(p and p.away)
+        if p is None:  # a robot seat: just play
+            m.auto_move()
+            self._after_change()
+            self._changed()
+            return
+        name = p.name
+        was_away = bool(p.away)
         if not was_away:
             self._log(f"{name} ran out of time", kind="warn", pid=actor_id)
         m.auto_move()

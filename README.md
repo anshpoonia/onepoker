@@ -1,4 +1,4 @@
-# ♠🂡🎲🃏 Felt — game night with friends
+# ♠🂡🎲🃏♥ Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
@@ -10,6 +10,9 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 - **Blackjack**: everyone plays against the house. The host picks a 1, 2, 4, 6 or
   8-deck shoe and how deep it's dealt, so card counting really works. Blackjack pays
   3:2, with insurance, doubles, splits and optional surrender.
+- **Bridge**: the classic partnership strategy game. Bid a contract with your partner,
+  then make it. Robots fill empty seats (1–4 people can play), and a built-in coach
+  explains every bid, suggests calls and cards, and shows all four hands after each deal.
 - **Liar's Dice**: everyone hides dice under a cup and bids on what's on the whole
   table. Call "Liar!" or "Spot on!", lose dice, last cup standing wins. Wild 1s,
   an odds helper, and a running scoreboard across games.
@@ -123,6 +126,35 @@ Standard American casino rules, everyone against the dealer:
 **Keys:** `H` hit · `S` stand · `D` double · `P` split · `R` surrender · `Y`/`N`
 insurance · `Enter` place your bet.
 
+### Bridge
+
+New to bridge? Open **📖 How to play** at the table for a full guide. The short version:
+
+- Four seats: you and the player opposite are partners against the other two. Empty
+  seats are played by **robots**, and a robot also plays for anyone who is away. The first
+  two people to join sit together as partners; anyone can pick a free seat in the lobby
+  or between deals.
+- Each player gets 13 cards. Count **high-card points** (A 4, K 3, Q 2, J 1): about 12+ to
+  open the bidding, and about 25 between partners for a game.
+- **The auction:** starting with the dealer, everyone bids, passes, doubles or redoubles.
+  A bid like **2♥** promises 6 + 2 = 8 tricks with hearts as trumps. Each bid must be
+  higher (♣ < ♦ < ♥ < ♠ < NT). Three passes in a row end it; the last bid is the
+  **contract**.
+- **The play:** the declarer's left-hand opponent leads, the **dummy** (declarer's partner)
+  lays their cards face up, and the declarer plays both hands. Follow suit if you can;
+  trumps beat everything else.
+- **Scoring:** standard contract bridge scoring, Chicago style. Each game is 4 deals by
+  default with rotating vulnerability, and the higher total wins. Game and slam bonuses,
+  doubled and redoubled contracts, overtricks and undertricks are all scored exactly.
+- **Coach mode** (on by default): explains every call in plain English (tap a call in the
+  auction), suggests a bid or card with the reason, and shows your point count and
+  shape. After every deal all four hands go face up. The host can pause to study them.
+- The robots and the coach use a small natural bidding system, written out in the guide:
+  5-card majors, 15–17 1NT, weak twos, simple raises, overcalls and takeout doubles.
+
+**Keys:** `1`–`7` pick a level · `C`/`D`/`H`/`S`/`N` bid · `P` pass · `X` double ·
+`Enter` plays the coach's suggestion.
+
 ### Liar's Dice
 
 - Everyone starts with the same number of dice (5 by default) and rolls in secret.
@@ -193,11 +225,12 @@ games/
   __init__.py          the game registry
   poker/               hand evaluator, hand engine, PokerRoom
   blackjack/           shoe + round engine, BlackjackRoom
+  bridge/              rules + scoring, robot bidding & card play, game engine, BridgeRoom
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (poker, blackjack, dice, bluff) + registry
+  js/games/            one module per game (poker, blackjack, bridge, dice, bluff) + registry
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
 tests/                 unit, fuzz, chaos and end-to-end tests
 ```
@@ -207,7 +240,9 @@ tests/                 unit, fuzz, chaos and end-to-end tests
 1. **Server:** write a pure engine for one game, then a room in `games/<id>/room.py`.
    For turn-based games, subclass `MatchRoom`: implement `new_match()` and the
    `cmd_<move>` handlers, and the turn clock, away players, reveals, scoreboard and
-   saving come with it (see `games/dice` and `games/bluff`, each about 100 lines). Games
+   saving come with it (see `games/dice` and `games/bluff`, each about 100 lines). Seats
+   with no player behind them are moved by the engine's `auto_move()`, which is how
+   Bridge's robots work. Games
    played for chips subclass `ChipRoom` to get the money ledger, grants, rebuys and
    standings (poker and blackjack do). Register it in `games/__init__.py`.
 2. **Client:** create `public/js/games/<id>.js` exporting `meta` (title, blurb,
@@ -223,7 +258,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-195 tests, including:
+219 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -232,7 +267,10 @@ python3 -m unittest discover -s tests -t .
   part of the pot, and every hand ends. Dice checks that dice change by exactly one per
   call, every reveal verifies against its commitment, and every game ends with one
   winner. Bluff checks that all 52 cards are always somewhere and never in two places,
-  whoever is on the clock can act, and placings are consistent. Blackjack re-derives
+  whoever is on the clock can act, and placings are consistent. Bridge checks its scoring
+  against a table of standard results, and checks that the robots finish every game
+  legally and never peek: their card choice is unchanged when hidden hands are
+  reshuffled. Blackjack re-derives
   every payout from the rules (3:2, insurance, doubles, splits, surrender) and checks
   each player's chips to the exact chip.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and

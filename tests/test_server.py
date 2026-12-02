@@ -462,5 +462,51 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
 
 
+    async def test_bridge_with_robots_over_the_wire(self):
+        host = await self.client()
+        await host.send(t="create", game="bridge", name="Host", settings={"turn_seconds": 0})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        everyone = [host, guest]
+        await host.wait(lambda c: c.state["room"]["seats"][0] == guest.joined["pid"])  # North: partners
+        self.assertEqual(host.state["room"]["seats"][2], host.joined["pid"])  # South
+        await host.send(t="start")
+        await host.wait(lambda c: c.state.get("match") is not None)
+        moves = 0
+        for _ in range(400):
+            if moves >= 12 or host.state["match"]["phase"] not in ("auction", "play"):
+                break
+            acted = False
+            for c in everyone:
+                legal = c.state.get("legal")
+                if not legal:
+                    continue
+                hint = c.state.get("hint") or {}
+                if legal["kind"] == "call":
+                    await c.send(t="call", call=hint.get("call", "P"), seq=legal["seq"], round=legal["round"])
+                else:
+                    await c.send(t="play", card=hint.get("card", legal["cards"][0]), seq=legal["seq"],
+                                 round=legal["round"])
+                moves += 1
+                acted = True
+                await c.wait(lambda cc, s=legal["seq"]: not cc.state.get("legal") or cc.state["legal"]["seq"] != s)
+                break
+            if not acted:
+                await asyncio.sleep(0.3)
+        self.assertGreater(moves, 0)
+        for c in everyone:
+            mine = c.joined["pid"]
+            for m in c.msgs:
+                if m["t"] != "state" or not m.get("match") or m["match"]["phase"] not in ("auction", "play"):
+                    continue
+                d = m["match"]["deal"]
+                for i, h in enumerate(d["hands"]):
+                    if m["match"]["seats"][i]["id"] != mine and not (d["dummy_shown"] and i == d["dummy"]):
+                        self.assertIsNone(h["cards"])
+        self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
+
+
 if __name__ == "__main__":
     unittest.main()

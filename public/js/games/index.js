@@ -7,6 +7,7 @@ import * as poker from './poker.js';
 import * as dice from './dice.js';
 import * as bluff from './bluff.js';
 import * as blackjack from './blackjack.js';
+import * as bridge from './bridge.js';
 
-export const GAMES = [poker, blackjack, dice, bluff];
+export const GAMES = [poker, blackjack, bridge, dice, bluff];
 export const byId = Object.fromEntries(GAMES.map((g) => [g.meta.id, g]));

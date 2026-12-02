@@ -570,7 +570,7 @@ function tick() {
 // ===================================================================== events
 function onClick(e) {
   unlock();
-  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-card],[data-rank],[data-chip],[data-pick]');
+  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-card],[data-rank],[data-chip],[data-level],[data-call],[data-pick]');
   if (!t || t.disabled) return;
   if (t.dataset.pick) {
     S.pick = t.dataset.pick;

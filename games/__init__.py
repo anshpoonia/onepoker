@@ -5,6 +5,7 @@ register it here, and add a client module under ``public/js/games/<id>``.
 """
 from games.blackjack.room import Room as BlackjackRoom
 from games.bluff.room import Room as BluffRoom
+from games.bridge.room import Room as BridgeRoom
 from games.dice.room import Room as DiceRoom
 from games.poker.room import Room as PokerRoom
 
@@ -13,6 +14,7 @@ GAMES = {
     DiceRoom.GAME: DiceRoom,
     BluffRoom.GAME: BluffRoom,
     BlackjackRoom.GAME: BlackjackRoom,
+    BridgeRoom.GAME: BridgeRoom,
 }
 
 DEFAULT_GAME = PokerRoom.GAME
