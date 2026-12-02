@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Felt — Texas Hold'em for friends. Run:  python3 server.py
+"""Felt — game night with friends (Texas Hold'em, Liar's Dice). Run:  python3 server.py
 
 Environment variables:
   PORT       port to listen on (default 8000)
@@ -15,7 +15,8 @@ import os
 import signal
 from pathlib import Path
 
-from poker.app import App
+from felt.app import App
+from games import DEFAULT_GAME, GAMES
 
 ROOT = Path(__file__).resolve().parent
 
@@ -25,7 +26,7 @@ async def main() -> None:
     port = int(os.environ.get("PORT", "8000"))
     host = os.environ.get("HOST", "0.0.0.0")
     data_dir = os.environ.get("DATA_DIR", str(ROOT / "data")) or None
-    app = App(ROOT / "public", data_dir)
+    app = App(ROOT / "public", data_dir, games=GAMES, default_game=DEFAULT_GAME)
     await app.start(host, port)
     logging.getLogger("felt").info("Open http://localhost:%d in your browser", port)
 

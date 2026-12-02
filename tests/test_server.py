@@ -6,8 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from poker import ws as wslib
-from poker.app import App
+from felt import ws as wslib
+from felt.app import App
+from games import GAMES
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -70,7 +71,7 @@ async def http_get(port, path, headers=""):
 class ServerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.app = App(ROOT / "public", self.tmp.name)
+        self.app = App(ROOT / "public", self.tmp.name, games=GAMES)
         await self.app.start("127.0.0.1", 0)
         self.port = self.app.port
         self.clients = []
@@ -232,7 +233,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
             await c.close()
         self.clients = []
         await self.app.stop()
-        self.app = App(ROOT / "public", self.tmp.name)
+        self.app = App(ROOT / "public", self.tmp.name, games=GAMES)
         await self.app.start("127.0.0.1", 0)
         self.port = self.app.port
         again = await self.client()
@@ -240,6 +241,115 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await again.wait(lambda c: c.state and c.state["hand"])
         self.assertEqual(again.state["hand"]["number"], 1)
         self.assertEqual(again.joined["pid"], guest.joined["pid"])
+
+
+    async def dice_table(self, n=3, **settings):
+        host = await self.client()
+        await host.send(t="create", game="dice", name="Host", settings={"turn_seconds": 0, **settings})
+        await host.wait(lambda c: c.joined and c.state)
+        code = host.joined["room"]
+        others = []
+        for i in range(n - 1):
+            c = await self.client()
+            await c.send(t="join", room=code, name=f"Guest{i}")
+            await c.wait(lambda c: c.joined and c.state)
+            others.append(c)
+        await host.wait(lambda c: len(c.state["players"]) == n)
+        return code, host, others
+
+    async def test_dice_round_over_the_wire_without_leaks(self):
+        code, host, others = await self.dice_table(3)
+        everyone = [host, *others]
+        self.assertEqual(host.state["game"], "dice")
+        await host.send(t="start")
+        await host.wait(lambda c: c.state["match"] is not None)
+        for step in range(30):
+            await asyncio.wait_for(asyncio.gather(*(c.wait(lambda cc: cc.state.get("match")) for c in everyone)), 5)
+            if host.state["match"]["phase"] == "reveal":
+                break
+            actor = None
+            for c in everyone:
+                await c.wait(lambda cc: cc.state["match"]["seq"] >= host.state["match"]["seq"])
+                if c.state.get("legal"):
+                    actor = c
+            self.assertIsNotNone(actor)
+            legal = actor.state["legal"]
+            if step >= 3 and legal["liar"]:
+                await actor.send(t="liar", seq=legal["seq"], round=legal["round"])
+            else:
+                face = next(f for f in "65432" if legal["min"][f])
+                await actor.send(t="bid", q=legal["min"][face], face=int(face), seq=legal["seq"], round=legal["round"])
+            await host.wait(lambda c, s=legal["seq"]: c.state["match"]["seq"] > s)
+        await host.wait(lambda c: c.state["match"]["phase"] == "reveal")
+        self.assertIn("fairness", host.state["match"])
+        # During bidding nobody ever saw anyone else's dice.
+        for c in everyone:
+            mine = c.joined["pid"]
+            for m in c.msgs:
+                if m["t"] != "state" or not m.get("match") or m["match"]["phase"] != "bidding":
+                    continue
+                for p in m["match"]["players"]:
+                    if p["id"] != mine:
+                        self.assertIsNone(p["dice"])
+        self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
+
+    async def test_switching_games_keeps_everyone_seated(self):
+        code, host, (guest,) = await self.table(2)
+        self.assertEqual(host.state["game"], "poker")
+        await guest.send(t="switch", game="dice")
+        await guest.wait(lambda c: c.errors())
+        await host.send(t="switch", game="chess")
+        await host.wait(lambda c: c.errors())
+        self.assertEqual(host.errors()[-1]["code"], "no_game")
+        await host.send(t="switch", game="dice", settings={"start_dice": 3})
+        await guest.wait(lambda c: c.state["game"] == "dice")
+        await host.wait(lambda c: c.state["game"] == "dice")
+        self.assertEqual(guest.state["room"]["code"], code)
+        self.assertEqual(guest.state["room"]["settings"]["start_dice"], 3)
+        self.assertEqual(len(guest.state["players"]), 2)
+        await host.send(t="start")
+        await guest.wait(lambda c: c.state["match"] and c.state["match"]["total"] == 6)
+        before = len(host.errors())
+        await host.send(t="switch", game="poker")  # not while a game is running
+        await host.wait(lambda c: len(c.errors()) > before)
+        self.assertEqual(host.errors()[-1]["for"], "switch")
+        await host.send(t="end")
+        await host.wait(lambda c: c.state["room"]["status"] == "over")
+        await host.send(t="switch", game="poker")
+        await guest.wait(lambda c: c.state["game"] == "poker")
+        self.assertEqual(guest.state["players"][0]["stack"], 1000)
+        # Seats survive the switch: the guest's token still resumes.
+        again = await self.client()
+        await again.send(t="resume", room=code, token=guest.joined["token"])
+        await again.wait(lambda c: c.joined and c.state and c.state["game"] == "poker")
+
+    async def test_create_rejects_unknown_game_and_bad_dice_settings(self):
+        c = await self.client()
+        await c.send(t="create", game="nope", name="A")
+        await c.send(t="create", game="dice", name="A", settings={"start_dice": 99})
+        await c.wait(lambda cc: len(cc.errors()) >= 2)
+        await c.send(t="create", game="dice", name="A", settings={"start_dice": 2})
+        await c.wait(lambda cc: cc.joined and cc.state)
+        self.assertEqual(c.state["room"]["settings"]["start_dice"], 2)
+
+    async def test_restart_restores_dice_mid_round(self):
+        code, host, (guest,) = await self.dice_table(2)
+        await host.send(t="start")
+        await guest.wait(lambda c: c.state["match"] is not None)
+        my_dice = next(p for p in guest.state["match"]["players"] if p["id"] == guest.joined["pid"])["dice"]
+        token = guest.joined["token"]
+        for c in self.clients:
+            await c.close()
+        self.clients = []
+        await self.app.stop()
+        self.app = App(ROOT / "public", self.tmp.name, games=GAMES)
+        await self.app.start("127.0.0.1", 0)
+        self.port = self.app.port
+        again = await self.client()
+        await again.send(t="resume", room=code, token=token)
+        await again.wait(lambda c: c.state and c.state.get("match"))
+        mine = next(p for p in again.state["match"]["players"] if p["id"] == guest.joined["pid"])["dice"]
+        self.assertEqual(mine, my_dice)
 
 
 if __name__ == "__main__":

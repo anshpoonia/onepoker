@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 
-from . import fairness
+from felt import fairness
 from .cards import is_full_deck, pretty, shuffled_deck
 from .evaluator import describe_cards, evaluate
 

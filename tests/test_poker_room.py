@@ -2,8 +2,9 @@ import json
 import random
 import unittest
 
-from poker import room as room_mod
-from poker.room import DEFAULT_SETTINGS, GameError, Room, clean_settings
+from felt import room as base_room
+from games.poker import room as room_mod
+from games.poker.room import DEFAULT_SETTINGS, GameError, Room, clean_settings
 from tests.fakes import FakeClock
 
 
@@ -231,7 +232,7 @@ class HandFlow(unittest.TestCase):
     def test_host_handoff_after_disconnect(self):
         r, clock, ps = make_room(3)
         r.disconnect(ps[0].id)
-        clock.advance(room_mod.HOST_HANDOFF_AFTER + 1)
+        clock.advance(base_room.HOST_HANDOFF_AFTER + 1)
         self.assertEqual(r.host_id, ps[1].id)
 
     def test_kick_invalidates_token(self):

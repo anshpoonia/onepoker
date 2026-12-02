@@ -1,5 +1,10 @@
 """HTTP + WebSocket server: static files, rooms, connections and persistence.
 
+The server knows nothing about any particular game. It is handed a registry
+``{"poker": PokerRoom, "dice": DiceRoom, ...}`` and routes each client request
+to the room's ``dispatch``; switching a room to another game swaps the room
+object in place while every browser stays connected.
+
 Design notes
   * Everything runs on one asyncio event loop. Message handlers are synchronous,
     so each client request is applied atomically — no locks, no races.
@@ -26,7 +31,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import ws as wslib
-from .room import DEFAULT_SETTINGS, GameError, Room, clean_settings
+from .room import BaseRoom, GameError
 
 log = logging.getLogger("felt")
 
@@ -130,10 +135,15 @@ class Conn:
 
 
 class App:
-    def __init__(self, static_dir: str | os.PathLike, data_dir: str | os.PathLike | None = None):
+    def __init__(self, static_dir: str | os.PathLike, data_dir: str | os.PathLike | None = None, *,
+                 games: dict[str, type[BaseRoom]], default_game: str | None = None):
+        if not games:
+            raise ValueError("App needs at least one game")
         self.static_dir = Path(static_dir).resolve()
         self.data_file = Path(data_dir).resolve() / "rooms.json" if data_dir else None
-        self.rooms: dict[str, Room] = {}
+        self.games = dict(games)
+        self.default_game = default_game if default_game in self.games else next(iter(self.games))
+        self.rooms: dict[str, BaseRoom] = {}
         self.room_conns: dict[str, dict[str, Conn]] = {}
         self.conns: set[Conn] = set()
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -183,7 +193,11 @@ class App:
             data = json.loads(self.data_file.read_text())
             for rd in data.get("rooms", []):
                 try:
-                    room = Room.from_dict(rd, scheduler=self.loop)
+                    cls = self.games.get(rd.get("game") or self.default_game)
+                    if cls is None:
+                        log.warning("skipping room %s: unknown game %r", rd.get("code"), rd.get("game"))
+                        continue
+                    room = cls.from_dict(rd, scheduler=self.loop)
                     self._wire(room)
                     room.restore()
                     self.rooms[room.code] = room
@@ -201,7 +215,7 @@ class App:
         try:
             self.data_file.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.data_file.with_suffix(".tmp")
-            payload = {"version": 1, "saved_at": time.time(), "rooms": [r.to_dict() for r in self.rooms.values()]}
+            payload = {"version": 2, "saved_at": time.time(), "rooms": [r.to_dict() for r in self.rooms.values()]}
             tmp.write_text(json.dumps(payload, separators=(",", ":")))
             os.replace(tmp, self.data_file)
         except Exception:
@@ -216,7 +230,7 @@ class App:
 
     # ---------------------------------------------------------- rooms
 
-    def _wire(self, room: Room) -> None:
+    def _wire(self, room: BaseRoom) -> None:
         room.on_change = self._room_changed
         room.on_event = self._room_event
 
@@ -227,10 +241,17 @@ class App:
                 return code
         raise GameError("Couldn't allocate a table code — try again")
 
-    def create_room(self, settings: dict) -> Room:
+    def game_class(self, game) -> type[BaseRoom]:
+        cls = self.games.get(game if isinstance(game, str) else None)
+        if cls is None:
+            raise GameError("Unknown game", "no_game")
+        return cls
+
+    def create_room(self, settings: dict | None = None, game: str | None = None) -> BaseRoom:
         if len(self.rooms) >= MAX_ROOMS:
             raise GameError("The server is full right now — try again later")
-        room = Room(self._new_code(), settings, scheduler=self.loop)
+        cls = self.game_class(game or self.default_game)
+        room = cls(self._new_code(), cls.clean_settings(settings or {}), scheduler=self.loop)
         self._wire(room)
         self.rooms[room.code] = room
         return room
@@ -243,7 +264,7 @@ class App:
             c.room = c.pid = None
         self._schedule_save()
 
-    def _room_changed(self, room: Room) -> None:
+    def _room_changed(self, room: BaseRoom) -> None:
         self._dirty.add(room.code)
         if not self._flush_pending and self.loop:
             self._flush_pending = True
@@ -263,7 +284,7 @@ class App:
                 except Exception:
                     log.exception("could not render view for %s/%s", code, pid)
 
-    def _room_event(self, room: Room, event: dict) -> None:
+    def _room_event(self, room: BaseRoom, event: dict) -> None:
         conns = self.room_conns.get(room.code, {})
         if event.get("type") == "kicked":
             conn = conns.pop(event["pid"], None)
@@ -274,7 +295,7 @@ class App:
         for conn in conns.values():
             conn.send({"t": "event", **event})
 
-    def _bind(self, conn: Conn, room: Room, pid: str) -> None:
+    def _bind(self, conn: Conn, room: BaseRoom, pid: str) -> None:
         self._unbind(conn)
         conns = self.room_conns.setdefault(room.code, {})
         old = conns.get(pid)
@@ -314,14 +335,13 @@ class App:
             if t == "ping":
                 conn.send({"t": "pong", "now": now_ms()})
             elif t == "create":
-                settings = clean_settings(msg.get("settings") or {}, DEFAULT_SETTINGS)
-                room = self.create_room(settings)
+                room = self.create_room(msg.get("settings") or {}, msg.get("game") or self.default_game)
                 try:
                     p = room.join(msg.get("name"))
                 except GameError:
                     self._drop_room(room.code)
                     raise
-                room._log(f"{p.name} opened table {room.code}", kind="system")
+                room._log(f"{p.name} opened room {room.code} · {room.TITLE}", kind="system")
                 self._bind(conn, room, p.id)
             elif t == "join":
                 room = self._room_or_error(msg.get("room"))
@@ -341,7 +361,7 @@ class App:
             log.exception("error handling %r", t)
             conn.send({"t": "error", "msg": "Something went wrong on the server", "code": "server", "for": t})
 
-    def _room_or_error(self, code) -> Room:
+    def _room_or_error(self, code) -> BaseRoom:
         code = str(code or "").strip().upper()
         room = self.rooms.get(code)
         if room is None:
@@ -354,36 +374,7 @@ class App:
         room, pid = self.rooms[conn.room], conn.pid
         if pid not in room.players:
             raise GameError("You're not seated at this table", "no_seat")
-        target = msg.get("target")
-        if t == "act":
-            room.act(pid, msg.get("action"), msg.get("amount"), msg.get("seq"), msg.get("hand"))
-        elif t == "start":
-            room.start(pid)
-        elif t == "settings":
-            room.update_settings(pid, msg.get("settings"))
-        elif t == "give":
-            room.give_chips(pid, target, msg.get("amount"))
-        elif t == "rebuy":
-            room.rebuy(pid)
-        elif t == "kick":
-            room.kick(pid, target)
-        elif t == "host":
-            room.make_host(pid, target)
-        elif t == "pause":
-            room.set_paused(pid, bool(msg.get("value")))
-        elif t == "end":
-            room.end_game(pid)
-        elif t == "reset":
-            room.reset(pid)
-        elif t == "sitout":
-            room.sit_out(pid, bool(msg.get("value")))
-        elif t == "chat":
-            room.chat(pid, msg.get("text"))
-        elif t == "react":
-            room.react(pid, msg.get("emoji"))
-        elif t == "show":
-            room.show_cards(pid)
-        elif t == "leave":
+        if t == "leave":
             conns = self.room_conns.get(room.code, {})
             if conns.get(pid) is conn:
                 del conns[pid]
@@ -391,8 +382,26 @@ class App:
             room.leave(pid)
             room.disconnect(pid)
             conn.send({"t": "left"})
+        elif t == "switch":
+            self.switch_game(room, pid, msg.get("game"), msg.get("settings") or {})
         else:
-            raise GameError(f"Unknown request {t!r}")
+            room.dispatch(pid, t, msg)
+
+    def switch_game(self, room: BaseRoom, pid: str, game, settings) -> BaseRoom:
+        """Host swaps the room to another game. Everyone keeps their seat,
+        connection and chat history; game state starts fresh."""
+        room._require_host(pid)
+        cls = self.game_class(game)
+        if room.status == "playing":
+            raise GameError("Finish or end the current game first")
+        new = cls.adopt(room, cls.clean_settings(settings))
+        room.on_change = room.on_event = None
+        room.close()
+        self.rooms[room.code] = new
+        self._wire(new)
+        new._log(f"{room._name(pid)} switched the room to {cls.TITLE}", kind="system")
+        new._changed()
+        return new
 
     # ---------------------------------------------------------- background
 

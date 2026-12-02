@@ -61,4 +61,12 @@ export const sfx = {
   win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, { gain: 0.06, at: i * 0.09, type: 'triangle' })); },
   allin() { tone(220, 0.35, { type: 'sawtooth', gain: 0.03, slide: 2 }); },
   hurry() { tone(880, 0.08, { type: 'square', gain: 0.03 }); },
+  // dice
+  rattle() { for (let i = 0; i < 9; i++) noise(0.035, { gain: 0.09, freq: 2600 + Math.random() * 2600, at: i * 0.04 + Math.random() * 0.02 }); },
+  clack() { noise(0.04, { gain: 0.1, freq: 3600 }); tone(1300, 0.04, { type: 'triangle', gain: 0.03 }); },
+  slam() { tone(95, 0.18, { gain: 0.12, slide: 0.55 }); noise(0.08, { gain: 0.08, freq: 500 }); },
+  liar() { tone(523, 0.12, { type: 'sawtooth', gain: 0.035 }); tone(392, 0.28, { type: 'sawtooth', gain: 0.035, at: 0.11, slide: 0.8 }); },
+  tally() { tone(1500, 0.035, { type: 'triangle', gain: 0.04 }); },
+  lose() { [392, 330, 247].forEach((f, i) => tone(f, 0.18, { type: 'triangle', gain: 0.05, at: i * 0.11 })); },
+  gain() { [523, 659, 988].forEach((f, i) => tone(f, 0.16, { type: 'triangle', gain: 0.05, at: i * 0.08 })); },
 };

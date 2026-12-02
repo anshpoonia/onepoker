@@ -1,0 +1,155 @@
+/* =====================================================================
+   Liar's Dice — table, cups, bid picker, reveal
+   ===================================================================== */
+:root {
+  --d-seat: 17px;
+  --d-me: 26px;
+  --d-big: 52px;
+  --wine1: #8e2f3c;
+  --wine2: #5e1b27;
+  --wine3: #300b13;
+}
+
+/* ------------------------------------------------------------ dice */
+.die {
+  --d: 18px; --pip: #1b1f27;
+  position: relative; flex: none; display: inline-grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  width: var(--d); height: var(--d); padding: calc(var(--d) * .15); gap: calc(var(--d) * .05);
+  border-radius: calc(var(--d) * .24); vertical-align: middle;
+  background: linear-gradient(150deg, #fffdf7 0%, #efe7d4 100%);
+  box-shadow: inset 0 calc(var(--d) * -.07) 0 rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.45);
+}
+.die i { border-radius: 50%; }
+.die i.on { background: var(--pip); box-shadow: inset 0 1px 1px rgba(0,0,0,.35); }
+.die.f1 i.on { background: #d42d3a; transform: scale(1.4); }
+.die.blank {
+  background: linear-gradient(150deg, #3a4357 0%, #1e2431 100%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.09), inset 0 calc(var(--d) * -.07) 0 rgba(0,0,0,.3), 0 1px 3px rgba(0,0,0,.5);
+}
+.die.xs { --d: 14px; }
+.die.lg { --d: var(--d-big); }
+
+.die.roll { animation: dieRoll .55s cubic-bezier(.2,.8,.3,1) both; }
+.die.flip { animation: dieFlip .45s ease both; }
+.die.hit { animation: dieFlip .45s ease both, dieHit .4s ease both; }
+.die.hit.wild { --hit: #7fd1ff; }
+.die.miss { animation: dieFlip .45s ease both, dieDim .5s ease .9s both; }
+
+@keyframes dieRoll {
+  0% { transform: translateY(-16px) rotate(-220deg) scale(.5); opacity: 0; }
+  70% { transform: translateY(2px) rotate(12deg) scale(1.06); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes dieFlip { 0% { transform: rotateX(90deg) translateY(-8px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes dieHit {
+  0% { scale: 1; }
+  45% { scale: 1.35; }
+  100% { scale: 1.1; box-shadow: 0 0 0 2px var(--hit, var(--gold)), 0 0 14px var(--hit, rgba(244,196,90,.85)); }
+}
+@keyframes dieDim { to { filter: brightness(.42) saturate(.3); } }
+
+.mini-bid { display: inline-flex; align-items: center; gap: 3px; font-weight: 800; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.mini-bid .die { --d: 14px; }
+.log .mini-bid { margin-left: 2px; }
+
+/* ------------------------------------------------------------ table */
+.table.dice-table .rail { background: linear-gradient(180deg, #3b2a1e, #1b120c); }
+.table.dice-table .felt {
+  background: radial-gradient(ellipse at 50% 40%, var(--wine1) 0%, var(--wine2) 55%, var(--wine3) 100%);
+  box-shadow: inset 0 0 0 2px rgba(244,196,90,.22), inset 0 0 70px rgba(0,0,0,.5);
+}
+.table.dice-table .felt-mark { font-size: 15px; letter-spacing: .45em; top: 80%; white-space: nowrap; }
+.table.dice-table.portrait .felt-mark { display: none; }
+.dz-center { gap: 8px; color: #f6e9ec; text-align: center; }
+.table.dice-table.portrait .dz-center { width: 92%; }
+.dz-center .big { font-size: 18px; font-weight: 800; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.45); }
+.dz-center .big b { color: var(--gold); }
+.dz-center .sub { color: rgba(255,255,255,.75); font-size: 13.5px; }
+.dz-center .sub b { color: #fff; }
+.dz-rules { font-size: 12.5px !important; }
+
+.bid-big {
+  display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 900; line-height: 1;
+  font-size: calc(var(--d-big) * .95); text-shadow: 0 3px 12px rgba(0,0,0,.45); animation: bidPop .35s cubic-bezier(.2,1.4,.4,1) both;
+}
+.bid-big .x, .tally .x { opacity: .55; font-size: .6em; }
+.bid-trail { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center; font-size: 12px; color: rgba(255,255,255,.65); }
+.bid-trail .arrow { opacity: .45; }
+.bid-trail .mini-bid .die { --d: 12px; }
+.odds-line { font-size: 12.5px; color: rgba(255,255,255,.72); }
+.odds-line b { color: var(--gold); }
+
+.stamp {
+  font-size: 28px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: #ff6b75;
+  border: 3px solid currentColor; padding: 1px 14px; border-radius: 10px; transform: rotate(-6deg);
+  text-shadow: 0 2px 10px rgba(0,0,0,.35); animation: stamp .45s cubic-bezier(.2,1.6,.4,1) both;
+}
+.stamp.spot { color: #7fd1ff; }
+.tally { display: flex; align-items: center; gap: 8px; font-size: calc(var(--d-big) * .8); font-weight: 900; color: #fff; line-height: 1; font-variant-numeric: tabular-nums; }
+.tally .die.lg { --d: calc(var(--d-big) * .8); }
+.tally small { font-size: 11px; font-weight: 600; color: rgba(255,255,255,.6); max-width: 60px; line-height: 1.2; text-align: left; }
+.verdict { font-size: 15px; }
+.verdict.bad b { color: #ffb3b9; }
+.verdict.good b { color: var(--gold); }
+.late { animation: lateIn .4s ease both; }
+.dz-over { display: grid; gap: 8px; justify-items: center; }
+.trophy-sm { font-size: 38px; line-height: 1; animation: bounce 1.2s ease infinite alternate; }
+
+@keyframes bidPop { from { transform: scale(.6); opacity: 0; } }
+@keyframes stamp { from { transform: rotate(-6deg) scale(2.2); opacity: 0; } }
+@keyframes lateIn { from { opacity: 0; transform: translateY(6px); } }
+
+/* ------------------------------------------------------------ seats */
+.dseat .cup {
+  display: flex; gap: 3px; justify-content: center; align-items: center; flex-wrap: wrap; position: relative; z-index: 1;
+  max-width: calc(var(--seat-w) + 6px); min-height: calc(var(--d-seat) + 2px); margin-bottom: -4px; perspective: 400px;
+}
+.dseat .cup .die { --d: var(--d-seat); }
+.dseat .cup.many .die { --d: calc(var(--d-seat) * .82); }
+.dseat.me .cup { gap: 4px; min-height: calc(var(--d-me) + 2px); margin-bottom: -2px; max-width: none; width: max-content; }
+.dseat.me .cup .die { --d: var(--d-me); }
+.dseat.me .cup.many .die { --d: calc(var(--d-me) * .78); }
+.dseat .tag .mini-bid .die { --d: 12px; }
+.tag.late-tag { animation: tagpop .3s cubic-bezier(.2,1.6,.4,1) both; }
+.tag.bid { background: #2a1e26; color: #f3d7de; border-color: #5a3442; text-transform: none; letter-spacing: 0; }
+.tag.bid.current { background: #3d2c0c; color: var(--gold); border-color: #6b4e16; }
+
+/* ------------------------------------------------------------ dock: bid picker */
+.bidder { display: flex; gap: 10px 14px; justify-content: center; align-items: center; flex-wrap: wrap; animation: slideUp .18s ease; }
+.faces { display: flex; gap: 6px; }
+.face-btn {
+  position: relative; display: grid; justify-items: center; gap: 3px; padding: 7px 7px 4px; border-radius: 12px;
+  background: var(--panel2); border: 1px solid var(--line2); cursor: pointer; color: var(--muted); font: inherit;
+  transition: border-color .15s, background .15s, transform .08s, opacity .15s; touch-action: manipulation;
+}
+.face-btn:hover:not(:disabled) { border-color: #4a5a78; }
+.face-btn:active:not(:disabled) { transform: scale(.96); }
+.face-btn .die { --d: 30px; }
+.face-btn small { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.face-btn.on { border-color: var(--gold2); background: #2b2412; color: var(--gold); box-shadow: 0 0 0 3px rgba(244,196,90,.18); }
+.face-btn:disabled { opacity: .32; cursor: not-allowed; }
+.face-btn .have {
+  position: absolute; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; font-style: normal;
+  background: var(--green); color: #04210f; font-size: 11px; font-weight: 800; display: grid; place-items: center;
+}
+.qty { display: flex; align-items: center; gap: 6px; }
+.qty-btn { width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; border-radius: 12px; }
+.qty-val { min-width: 62px; display: grid; justify-items: center; line-height: 1.1; }
+.qty-val b { font-size: 28px; font-variant-numeric: tabular-nums; }
+.qty-val small { font-size: 11px; color: var(--muted); min-height: 13px; white-space: nowrap; }
+.actions .btn .die.xs { --d: 18px; margin: -4px 0 -2px 2px; }
+
+/* ------------------------------------------------------------ responsive */
+@media (max-width: 720px) {
+  :root { --d-seat: 15px; --d-me: 21px; --d-big: 38px; }
+  .face-btn { padding: 6px 5px 3px; }
+  .face-btn .die { --d: 25px; }
+  .faces { gap: 5px; }
+  .qty-btn { width: 40px; height: 40px; }
+  .stamp { font-size: 22px; }
+  .tally small { display: none; }
+}
+@media (max-width: 380px) {
+  :root { --d-seat: 13px; --d-me: 18px; }
+  .face-btn .die { --d: 22px; }
+}

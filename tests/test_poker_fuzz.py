@@ -4,8 +4,8 @@ import json
 import random
 import unittest
 
-from poker import fairness
-from poker.engine import ActionError, Hand
+from felt import fairness
+from games.poker.engine import ActionError, Hand
 
 
 def check_invariants(tc, h, total):
@@ -39,7 +39,7 @@ def check_payout(tc, h):
         tc.assertEqual(len(h.board), 5)
         scores = {p.id: p.best5 and tuple(p.best5) for p in h.live_players}
         tc.assertTrue(all(scores.values()))
-        from poker.evaluator import evaluate
+        from games.poker.evaluator import evaluate
         best = max(evaluate(p.hole + h.board).score for p in h.live_players)
         for p in h.live_players:
             if evaluate(p.hole + h.board).score == best:

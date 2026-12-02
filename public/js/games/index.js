@@ -1,0 +1,10 @@
+// Every game the site offers. Each module exports `meta` plus the hooks the
+// shell calls (mount, unmount, onState, render, tick, layout, onClick, onKey,
+// playerRow, departedRow, hostButtons, overModal, …). To add a game, write a
+// module next to these and list it here (and register its server room in
+// games/__init__.py).
+import * as poker from './poker.js';
+import * as dice from './dice.js';
+
+export const GAMES = [poker, dice];
+export const byId = Object.fromEntries(GAMES.map((g) => [g.meta.id, g]));

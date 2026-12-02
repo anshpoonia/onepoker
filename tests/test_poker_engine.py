@@ -1,8 +1,8 @@
 import json
 import unittest
 
-from poker import fairness
-from poker.engine import ActionError, Hand, compute_pots
+from felt import fairness
+from games.poker.engine import ActionError, Hand, compute_pots
 from tests.helpers import cards, rigged_deck
 
 

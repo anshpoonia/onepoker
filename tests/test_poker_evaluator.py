@@ -2,8 +2,8 @@ import random
 import unittest
 from itertools import combinations
 
-from poker.cards import full_deck
-from poker.evaluator import (
+from games.poker.cards import full_deck
+from games.poker.evaluator import (
     FLUSH, FULL_HOUSE, HIGH_CARD, PAIR, QUADS, STRAIGHT, STRAIGHT_FLUSH, TRIPS, TWO_PAIR,
     describe_cards, evaluate, score5,
 )
