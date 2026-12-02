@@ -352,5 +352,70 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mine, my_dice)
 
 
+    async def test_bluff_over_the_wire_without_leaks(self):
+        host = await self.client()
+        await host.send(t="create", game="bluff", name="Host", settings={"turn_seconds": 0})
+        await host.wait(lambda c: c.joined and c.state)
+        code = host.joined["room"]
+        others = []
+        for i in range(2):
+            c = await self.client()
+            await c.send(t="join", room=code, name=f"Guest{i}")
+            await c.wait(lambda c: c.joined and c.state)
+            others.append(c)
+        everyone = [host, *others]
+        await host.wait(lambda c: len(c.state["players"]) == 3)
+        await host.send(t="start")
+        await host.wait(lambda c: c.state["match"] is not None)
+        hands = {}
+        called = False
+        for step in range(12):
+            await asyncio.wait_for(asyncio.gather(*(c.wait(
+                lambda cc: cc.state.get("match") and cc.state["match"]["seq"] >= host.state["match"]["seq"])
+                for c in everyone)), 5)
+            m = host.state["match"]
+            if m["phase"] != "play":
+                break
+            actor = next(c for c in everyone if c.state.get("legal"))
+            legal = actor.state["legal"]
+            mine = next(p for p in actor.state["match"]["players"] if p["id"] == actor.joined["pid"])["cards"]
+            hands[actor.joined["pid"]] = mine
+            stamp = {"seq": legal["seq"], "round": legal["round"]}
+            if legal["call"] and step >= 3:
+                await actor.send(t="call", **stamp)
+                called = True
+            elif legal["pass"] and step % 2:
+                await actor.send(t="pass", **stamp)
+            else:
+                await actor.send(t="play", cards=mine[:1], rank="A" if legal["lead"] else None, **stamp)
+            await host.wait(lambda c, s=legal["seq"]: c.state["match"]["seq"] > s)
+            if called:
+                break
+        self.assertTrue(called)
+        await host.wait(lambda c: c.state["match"]["phase"] == "reveal")
+        self.assertIn("cards", host.state["match"]["reveal"])
+        # Nobody ever saw anyone else's hand.
+        for c in everyone:
+            mine = c.joined["pid"]
+            for msg in c.msgs:
+                if msg["t"] != "state" or not msg.get("match") or msg["match"]["phase"] == "over":
+                    continue
+                for p in msg["match"]["players"]:
+                    if p["id"] != mine:
+                        self.assertIsNone(p["cards"])
+        self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
+
+    async def test_switch_dice_to_bluff(self):
+        code, host, others = await self.dice_table(3)
+        await host.send(t="switch", game="bluff", settings={"play_to_last": False})
+        for c in [host, *others]:
+            await c.wait(lambda cc: cc.state["game"] == "bluff")
+        self.assertFalse(host.state["room"]["settings"]["play_to_last"])
+        await host.send(t="start")
+        await others[0].wait(lambda c: c.state["match"] is not None)
+        me = next(p for p in others[0].state["match"]["players"] if p["id"] == others[0].joined["pid"])
+        self.assertEqual(len(me["cards"]), 17)
+
+
 if __name__ == "__main__":
     unittest.main()

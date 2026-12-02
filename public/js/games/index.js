@@ -5,6 +5,7 @@
 // games/__init__.py).
 import * as poker from './poker.js';
 import * as dice from './dice.js';
+import * as bluff from './bluff.js';
 
-export const GAMES = [poker, dice];
+export const GAMES = [poker, dice, bluff];
 export const byId = Object.fromEntries(GAMES.map((g) => [g.meta.id, g]));

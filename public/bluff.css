@@ -1,0 +1,101 @@
+/* =====================================================================
+   Bluff — table, pile, hand picker, bluff-call reveal
+   ===================================================================== */
+:root {
+  --cw-hand: 54px;
+  --navy1: #2c5a9e;
+  --navy2: #1a3668;
+  --navy3: #0a1733;
+}
+
+/* ------------------------------------------------------------ table */
+.table.bluff-table .rail { background: linear-gradient(180deg, #3a2b1f, #1a120c); }
+.table.bluff-table .felt {
+  background: radial-gradient(ellipse at 50% 40%, var(--navy1) 0%, var(--navy2) 55%, var(--navy3) 100%);
+  box-shadow: inset 0 0 0 2px rgba(244,196,90,.22), inset 0 0 70px rgba(0,0,0,.5);
+}
+.table.bluff-table .felt-mark { top: 80%; }
+.table.bluff-table.portrait .felt-mark { display: none; }
+.bz-center { gap: 8px; color: #eaf1ff; text-align: center; }
+.table.bluff-table.portrait .bz-center { width: 92%; }
+.bz-center .big { font-size: 18px; font-weight: 800; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.45); }
+.bz-center .big b { color: var(--gold); }
+.bz-center .sub { color: rgba(255,255,255,.75); font-size: 13.5px; }
+.bz-center .sub b { color: #fff; }
+.bz-rules { font-size: 12.5px !important; }
+
+.round-rank { display: flex; align-items: center; gap: 14px; text-align: left; animation: bidPop .35s cubic-bezier(.2,1.4,.4,1) both; }
+.rank-card {
+  display: inline-grid; place-items: center; width: 46px; height: 64px; border-radius: 7px; flex: none;
+  background: var(--card); color: var(--card-black); font-weight: 900; font-size: 28px; letter-spacing: -.04em;
+  box-shadow: 0 4px 12px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.08);
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+}
+.rank-name { font-size: 22px; font-weight: 900; text-transform: uppercase; letter-spacing: .05em; color: #fff; line-height: 1.1; }
+.pile { position: relative; width: 46px; height: 62px; margin-left: 6px; flex: none; }
+.pile .card { --cw: 40px; position: absolute; left: 0; top: 4px; }
+.pile-count {
+  position: absolute; right: -12px; bottom: -8px; z-index: 6; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px;
+  background: var(--gold); color: #2a1d05; font-weight: 900; font-size: 12.5px; display: grid; place-items: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,.45); font-variant-numeric: tabular-nums;
+}
+.claim-trail { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; font-size: 12px; color: rgba(255,255,255,.7); }
+.claim-trail .arrow { opacity: .45; }
+.trail-pass { opacity: .6; font-style: italic; }
+.trail-play b { color: #fff; }
+.hint-line { font-size: 12.5px; color: rgba(255,255,255,.72); }
+.hint-line.bad { color: #ffc6cb; }
+.hint-line b { color: #ff8a93; }
+
+.stamp.bluff { color: #ffb648; }
+.reveal-cards { display: flex; gap: 6px; justify-content: center; perspective: 600px; }
+.reveal-cards .card { --cw: var(--cw-reveal, 48px); }
+.card.flipin { animation: cardFlip .45s ease both, markTruth .4s ease both; }
+.card.flipin.lie { animation: cardFlip .45s ease both, markLie .4s ease both; }
+@keyframes cardFlip { 0% { transform: rotateY(90deg) translateY(-10px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes markTruth { to { box-shadow: 0 0 0 3px var(--green), 0 0 16px rgba(47,191,113,.8); } }
+@keyframes markLie { to { box-shadow: 0 0 0 3px var(--red), 0 0 16px rgba(239,79,90,.85); } }
+
+/* ------------------------------------------------------------ seats */
+.bseat .fan { display: flex; justify-content: center; height: calc(var(--cw-seat) * 1.4); margin-bottom: -10px; position: relative; z-index: 1; }
+.bseat .fan:empty { height: 0; margin-bottom: 0; }
+.bseat .fan .card { --cw: var(--cw-seat); margin-left: calc(var(--cw-seat) * -.62); transform-origin: 50% 120%; }
+.bseat .fan .card:first-child { margin-left: 0; }
+
+/* ------------------------------------------------------------ dock: hand + controls */
+.bz-dock { gap: 6px; }
+.hand { display: grid; gap: 4px; justify-items: center; padding-top: 14px; width: 100%; min-width: 0; }
+.hand-row { display: flex; justify-content: center; }
+.hand .card { --cw: var(--cw-hand); cursor: pointer; transition: transform .12s ease, box-shadow .12s; touch-action: manipulation; }
+.hand .card:hover { transform: translateY(-5px); z-index: 2; }
+.hand .card.sel { transform: translateY(-14px); box-shadow: 0 0 0 3px var(--gold), 0 8px 18px rgba(244,196,90,.45); z-index: 3; }
+.hand .card.match:not(.sel)::after {
+  content: ""; position: absolute; left: 22%; right: 22%; bottom: -6px; height: 3px; border-radius: 2px; background: rgba(244,196,90,.75);
+}
+.rank-picker { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; align-items: center; animation: slideUp .18s ease; }
+.rp-label { color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 4px; }
+.rank-btn {
+  position: relative; min-width: 36px; height: 36px; padding: 0 8px; border-radius: 10px; cursor: pointer;
+  background: var(--panel2); border: 1px solid var(--line2); color: var(--text); font: inherit; font-weight: 800;
+  transition: border-color .15s, background .15s, transform .08s; touch-action: manipulation;
+}
+.rank-btn:hover { border-color: #4a5a78; }
+.rank-btn:active { transform: scale(.95); }
+.rank-btn.on { border-color: var(--gold2); background: #2b2412; color: var(--gold); box-shadow: 0 0 0 3px rgba(244,196,90,.18); }
+.rank-btn .have {
+  position: absolute; top: -7px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; font-style: normal;
+  background: var(--green); color: #04210f; font-size: 10.5px; font-weight: 800; display: grid; place-items: center;
+}
+
+/* ------------------------------------------------------------ responsive */
+@media (max-width: 720px) {
+  :root { --cw-hand: 40px; }
+  .rank-btn { min-width: 30px; height: 32px; padding: 0 5px; font-size: 13px; border-radius: 8px; }
+  .rp-label { display: none; }
+  .rank-card { width: 36px; height: 50px; font-size: 22px; }
+  .rank-name { font-size: 16px; }
+  .pile { width: 38px; height: 52px; }
+  .pile .card { --cw: 32px; }
+  .reveal-cards { --cw-reveal: 36px; gap: 4px; }
+  .round-rank { gap: 10px; }
+}

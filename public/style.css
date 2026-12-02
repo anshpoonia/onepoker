@@ -136,7 +136,7 @@ button, input, select { font: inherit; color: inherit; }
 .fineprint { text-align: center; color: var(--dim); font-size: 12px; margin-top: 24px; }
 
 /* ------------------------------------------------------------ game layout */
-.game { display: grid; grid-template-rows: auto 1fr auto; }
+.game { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid rgba(255,255,255,.04);
@@ -301,7 +301,7 @@ button, input, select { font: inherit; color: inherit; }
   position: relative; z-index: 15; padding: 10px 12px calc(10px + var(--safe-b));
   background: linear-gradient(180deg, rgba(10,14,19,0), rgba(10,14,19,.95) 30%);
 }
-.dock-inner { max-width: 760px; margin: 0 auto; display: grid; gap: 8px; }
+.dock-inner { max-width: 760px; margin: 0 auto; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .dock-status { display: flex; gap: 10px; align-items: center; justify-content: center; min-height: 22px; color: var(--muted); font-size: 14px; flex-wrap: wrap; text-align: center; }
 .dock-status b { color: var(--text); }
 .my-hand { color: #fff; font-weight: 700; }
@@ -381,6 +381,26 @@ button, input, select { font: inherit; color: inherit; }
 .settings-form h3, .switch-box h3 { margin: 0 0 12px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .switch-box h3 { margin-bottom: 8px; }
 
+/* ------------------------------------------------------------ shared reveal pieces (dice, bluff) */
+.stamp {
+  font-size: 28px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: #ff6b75;
+  border: 3px solid currentColor; padding: 1px 14px; border-radius: 10px; transform: rotate(-6deg);
+  text-shadow: 0 2px 10px rgba(0,0,0,.35); animation: stamp .45s cubic-bezier(.2,1.6,.4,1) both;
+}
+.stamp.spot { color: #7fd1ff; }
+.verdict { font-size: 15px; }
+.verdict.bad b { color: #ffb3b9; }
+.verdict.good b { color: var(--gold); }
+.late { animation: lateIn .4s ease both; }
+.dz-over { display: grid; gap: 8px; justify-items: center; }
+.trophy-sm { font-size: 38px; line-height: 1; animation: bounce 1.2s ease infinite alternate; }
+@keyframes stamp { from { transform: rotate(-6deg) scale(2.2); opacity: 0; } }
+@keyframes lateIn { from { opacity: 0; transform: translateY(6px); } }
+.tag.late-tag { animation: tagpop .3s cubic-bezier(.2,1.6,.4,1) both; }
+.mini-claim { display: inline-flex; align-items: center; gap: 2px; font-weight: 800; padding: 0 5px; border-radius: 5px;
+  background: rgba(255,255,255,.1); font-variant-numeric: tabular-nums; vertical-align: middle; font-size: .92em; }
+.gc-icon.gc-bluff { background: radial-gradient(circle at 50% 35%, #2f5ea6, #0d1a38); }
+
 /* ------------------------------------------------------------ modal, toasts, banner */
 .modal { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; background: rgba(4,6,10,.7); backdrop-filter: blur(6px); animation: fade .2s ease; }
 .modal-card { width: min(520px, 100%); max-height: 90vh; overflow-y: auto; background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line2); border-radius: 20px; padding: 24px; box-shadow: 0 30px 90px rgba(0,0,0,.6); animation: pop .25s ease; }
@@ -437,6 +457,7 @@ button, input, select { font: inherit; color: inherit; }
   .actions .btn kbd { display: none; }
   .center { gap: 7px; }
   .pre label { padding: 9px 10px; font-size: 13px; }
+  .stamp { font-size: 22px; }
 }
 @media (max-width: 380px) {
   :root { --seat-w: 92px; --cw-board: 40px; --cw-me: 40px; }

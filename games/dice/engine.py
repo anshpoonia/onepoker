@@ -389,6 +389,39 @@ class Match:
         self.bid_on(cup.id, best[1], best[2])
         return "bid"
 
+    # ------------------------------------------------- MatchRoom interface
+
+    def on_clock(self):
+        return self.players[self.turn].id if self.phase == "bidding" and self.turn is not None else None
+
+    def between(self) -> bool:
+        return self.phase == "reveal"
+
+    def advance(self, rng) -> None:
+        self.next_round(rng)
+
+    def is_playing(self, pid) -> bool:
+        cup = self.player(pid)
+        return cup is not None and not cup.out
+
+    def has_player(self, pid) -> bool:
+        return self.player(pid) is not None
+
+    def legal_for(self, pid):
+        idx = self.index(pid)
+        if self.phase != "bidding" or idx is None or idx != self.turn:
+            return None
+        return self.legal(idx)
+
+    def abort(self) -> None:
+        self.phase = "over"
+        self.turn = None
+        self.winner = None
+        self.seq += 1
+
+    def dice_in_reveal(self) -> int:
+        return sum(len(d) for d in (self.result or {}).get("dice", {}).values())
+
     # ---------------------------------------------------------------- views
 
     def placings(self) -> list[str]:

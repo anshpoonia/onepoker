@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from felt.room import BasePlayer, BaseRoom, GameError, as_int
 from felt.room import clean_settings as _clean_settings
 
-from .cards import shuffled_deck
+from felt.cards import shuffled_deck
 from .engine import ActionError, Hand
 from .evaluator import describe_cards
 

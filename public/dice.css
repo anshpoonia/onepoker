@@ -79,25 +79,11 @@
 .odds-line { font-size: 12.5px; color: rgba(255,255,255,.72); }
 .odds-line b { color: var(--gold); }
 
-.stamp {
-  font-size: 28px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: #ff6b75;
-  border: 3px solid currentColor; padding: 1px 14px; border-radius: 10px; transform: rotate(-6deg);
-  text-shadow: 0 2px 10px rgba(0,0,0,.35); animation: stamp .45s cubic-bezier(.2,1.6,.4,1) both;
-}
-.stamp.spot { color: #7fd1ff; }
 .tally { display: flex; align-items: center; gap: 8px; font-size: calc(var(--d-big) * .8); font-weight: 900; color: #fff; line-height: 1; font-variant-numeric: tabular-nums; }
 .tally .die.lg { --d: calc(var(--d-big) * .8); }
 .tally small { font-size: 11px; font-weight: 600; color: rgba(255,255,255,.6); max-width: 60px; line-height: 1.2; text-align: left; }
-.verdict { font-size: 15px; }
-.verdict.bad b { color: #ffb3b9; }
-.verdict.good b { color: var(--gold); }
-.late { animation: lateIn .4s ease both; }
-.dz-over { display: grid; gap: 8px; justify-items: center; }
-.trophy-sm { font-size: 38px; line-height: 1; animation: bounce 1.2s ease infinite alternate; }
 
 @keyframes bidPop { from { transform: scale(.6); opacity: 0; } }
-@keyframes stamp { from { transform: rotate(-6deg) scale(2.2); opacity: 0; } }
-@keyframes lateIn { from { opacity: 0; transform: translateY(6px); } }
 
 /* ------------------------------------------------------------ seats */
 .dseat .cup {
@@ -110,7 +96,6 @@
 .dseat.me .cup .die { --d: var(--d-me); }
 .dseat.me .cup.many .die { --d: calc(var(--d-me) * .78); }
 .dseat .tag .mini-bid .die { --d: 12px; }
-.tag.late-tag { animation: tagpop .3s cubic-bezier(.2,1.6,.4,1) both; }
 .tag.bid { background: #2a1e26; color: #f3d7de; border-color: #5a3442; text-transform: none; letter-spacing: 0; }
 .tag.bid.current { background: #3d2c0c; color: var(--gold); border-color: #6b4e16; }
 
@@ -146,7 +131,6 @@
   .face-btn .die { --d: 25px; }
   .faces { gap: 5px; }
   .qty-btn { width: 40px; height: 40px; }
-  .stamp { font-size: 22px; }
   .tally small { display: none; }
 }
 @media (max-width: 380px) {

@@ -1,4 +1,4 @@
-from games.poker.cards import full_deck
+from felt.cards import full_deck
 
 
 def rigged_deck(hole_cards, board, button=0):

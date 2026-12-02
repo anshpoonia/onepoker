@@ -3,6 +3,7 @@ import { $, fmt, esc, hue, initials, setHTML, clamp, dieHTML, miniBid } from '..
 import { seatPoint, orderedPlayers, fitTable, setRing, POD_HTML } from '../table.js';
 import { sfx } from '../sound.js';
 import { verifyCommitment } from '../fair.js';
+import { matchHostButtons } from '../match.js';
 
 const WORD = { 1: 'ones', 2: 'twos', 3: 'threes', 4: 'fours', 5: 'fives', 6: 'sixes' };
 const COUNT_START = 700; // ms after the cups lift before counting starts
@@ -616,16 +617,7 @@ export function departedRow(r) {
 }
 
 export function hostButtons(st) {
-  const r = st.room;
-  const btns = [];
-  if (r.status === 'lobby') btns.push(`<button class="btn primary small" data-act="start" ${st.players.length < 2 ? 'disabled' : ''}>Start game</button>`);
-  if (r.status === 'playing') {
-    btns.push(r.paused ? '<button class="btn primary small" data-act="resume">Resume</button>' : '<button class="btn small" data-act="pause">Pause</button>');
-    btns.push('<button class="btn danger small" data-act="end">End game</button>');
-  }
-  if (r.status === 'over') btns.push('<button class="btn primary small" data-act="start">Play again</button>');
-  if (r.status !== 'playing' && r.game_no) btns.push('<button class="btn ghost small" data-g="reset-scores">Reset scores</button>');
-  return btns.join('');
+  return matchHostButtons(st);
 }
 
 export function overModal(st) {

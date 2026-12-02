@@ -1,4 +1,4 @@
-# ♠🎲 Felt — game night with friends
+# ♠🎲🃏 Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
@@ -10,6 +10,9 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 - **Liar's Dice**: everyone hides dice under a cup and bids on what's on the whole
   table. Call "Liar!" or "Spot on!", lose dice, last cup standing wins. Wild 1s,
   an odds helper, and a running scoreboard across games.
+- **Bluff**: the whole deck is dealt out. Put cards down face down and say what
+  they are; lie as much as you dare. Call "Bluff!" on the last play, and whoever was
+  wrong picks up the pile. Empty your hand to get out.
 
 The host can **switch games** between games: everyone stays seated, the room
 code and chat carry over.
@@ -24,7 +27,8 @@ code and chat carry over.
   so the game never stalls. Restarting the server resumes rooms mid-hand.
 - **Provably fair.** Every deck and every roll of the dice is committed (salted
   SHA-256) before play; when the cards or cups are revealed your browser checks them
-  against that commitment.
+  against that commitment. In Bluff, the whole deal, including the hidden leftover
+  cards, is revealed and checked when the game ends.
 
 ## Run it locally
 
@@ -102,10 +106,39 @@ Final standings show everyone's buy-in, final stack and net.
 
 **Keys:** `1`–`6` pick a face · `↑`/`↓` change quantity · `Enter` bid · `L` liar · `S` spot on.
 
+### Bluff
+
+- The whole deck is dealt evenly. Leftover cards (52 doesn't always divide evenly) are
+  put aside face down and nobody sees them until the game ends. With 5 players
+  that's 10 cards each and 2 hidden.
+- Whoever holds the **A♠** leads. If it's among the hidden cards, a random player leads.
+- The leader puts down any number of cards face down and names a rank: "three sevens".
+  They can lie.
+- Going round the table, each player either puts down more cards claiming **the same
+  rank**, **passes**, or calls **Bluff!** on the most recent play.
+- **Bluff called:** the challenged cards flip over. If they were all what was claimed,
+  the caller picks up the whole pile and the honest player leads the next round. If
+  not, the liar picks up the pile and the caller leads.
+- **Everyone passes** round to whoever played last: the pile is discarded unseen and that
+  player leads a fresh round with any rank.
+- **Getting out:** your final play still has to survive. You're out once someone plays
+  on top of it, everyone passes it round, or a bluff call shows it was honest. Get
+  caught lying and you pick up the pile instead.
+- **Modes:** first player out wins, or keep playing until one player is left holding
+  cards (finishing order gives 1st, 2nd, …, last).
+- **Claim counter** (host can turn it off): shows how many of the rank have been claimed.
+  It counts the ones you hold or put down yourself, so it can tell you when at least
+  one claim *must* be a lie.
+
+**Keys:** `Enter` play selected cards · `P` pass · `B` bluff · `Esc` clear selection ·
+`2`–`9`, `0`, `J`, `Q`, `K`, `A` pick the rank you claim when leading. Double-click a
+card to select every card of that rank.
+
 ### Host tools (Host tab)
 
 Pause/resume, end game, new game, switch game, change settings, make someone else
-host, remove a player. Poker adds chip grants and rebuys; dice adds a scoreboard reset.
+host, remove a player. Poker adds chip grants and rebuys; Liar's Dice and Bluff add a
+scoreboard reset.
 If the host disappears for 90 seconds, hosting passes to the next connected player.
 
 ## Project layout
@@ -115,25 +148,30 @@ server.py              entry point (PORT, HOST, DATA_DIR env vars)
 felt/                  the shared platform, game-agnostic
   app.py               HTTP + WebSocket server, rooms, persistence, game switching
   room.py              BaseRoom: seats, host, presence, chat, timers, log, saving
+  match_room.py        MatchRoom: turn clock, away players, reveals, scoreboard
+  cards.py             decks and CSPRNG shuffles
   fairness.py          salted SHA-256 commitments for cards and dice
   ws.py                small RFC 6455 WebSocket implementation
 games/
   __init__.py          the game registry
-  poker/               cards, hand evaluator, hand engine, PokerRoom
+  poker/               hand evaluator, hand engine, PokerRoom
   dice/                Liar's Dice match engine, DiceRoom
+  bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (poker.js, dice.js) + registry
-  js/{net,sound,fair,table,forms,util}.js   shared client libraries
+  js/games/            one module per game (poker.js, dice.js, bluff.js) + registry
+  js/{net,sound,fair,table,forms,match,util}.js   shared client libraries
 tests/                 unit, fuzz, chaos and end-to-end tests
 ```
 
 ### Adding a game
 
-1. **Server:** create `games/<id>/room.py` with a `BaseRoom` subclass. Set `GAME`,
-   `TITLE`, `DEFAULT_SETTINGS`, `SETTINGS_SCHEMA`, a `Player` dataclass, and implement
-   the hooks you need (`on_join`, `on_leave`, `player_view`, `game_view`, `dump`/`load`,
-   `cmd_<action>` handlers). Register it in `games/__init__.py`.
+1. **Server:** write a pure engine for one game, then a room in `games/<id>/room.py`.
+   For turn-based games, subclass `MatchRoom`: implement `new_match()` and the
+   `cmd_<move>` handlers, and the turn clock, away players, reveals, scoreboard and
+   saving come with it (see `games/dice` and `games/bluff`, each about 100 lines). For
+   anything else, subclass `BaseRoom` directly, as poker does. Register it in
+   `games/__init__.py`.
 2. **Client:** create `public/js/games/<id>.js` exporting `meta` (title, blurb,
    settings fields) plus `mount`, `render`, `onState` and the drawer hooks; list it in
    `public/js/games/index.js`.
@@ -147,16 +185,17 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-114 tests, including:
+149 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
-  games, mixing in illegal moves and mid-game save/restore. Poker checks that chips
-  are conserved, nobody wins more than they covered, the best hand always wins part
-  of the pot, and every hand ends. Dice checks that dice change by exactly one per
+  and Bluff games, mixing in illegal moves and mid-game save/restore. Poker checks that
+  chips are conserved, nobody wins more than they covered, the best hand always wins
+  part of the pot, and every hand ends. Dice checks that dice change by exactly one per
   call, every reveal verifies against its commitment, and every game ends with one
-  winner.
+  winner. Bluff checks that all 52 cards are always somewhere and never in two places,
+  whoever is on the clock can act, and placings are consistent.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and
-  pauses at both kinds of room. They assert the ledger always balances and a running
+  pauses at every kind of room. They assert the ledger always balances and a running
   game is never left with nobody on the clock.
 - **End-to-end tests.** They drive the real server over real sockets: no leaked cards
   or dice, stale and out-of-turn moves rejected, reconnects, game switching, and
@@ -166,7 +205,7 @@ python3 -m unittest discover -s tests -t .
 
 - **One event loop, no locks.** Every client message is handled synchronously, so each
   action is atomic. Timers (turn clocks, runouts, reveals, next hand) run on the same loop.
-- **Intent, not state.** Clients send `{"t":"bid","q":7,"face":4,"seq":17}`. The `seq`
+- **Intent, not state.** Clients send `{"t":"play","cards":["7h","2c"],"rank":"7","seq":17}`. The `seq`
   stamp means a double-click or a late click from a stale screen can never act on a
   decision you didn't see.
 - **Snapshots, coalesced.** After any change each player gets a personal snapshot of the

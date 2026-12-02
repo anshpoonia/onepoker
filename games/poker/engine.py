@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 
 from felt import fairness
-from .cards import is_full_deck, pretty, shuffled_deck
+from felt.cards import is_full_deck, pretty, shuffled_deck
 from .evaluator import describe_cards, evaluate
 
 STREETS = ("preflop", "flop", "turn", "river")

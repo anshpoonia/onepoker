@@ -386,6 +386,7 @@ function renderDrawer(st) {
 function logEntryHTML(e, st) {
   let extra = e.cards ? ' ' + e.cards.map(miniCard).join('') : '';
   if (e.bid) extra += ' ' + miniBid(e.bid[0], e.bid[1]);
+  if (e.claim) extra += ` <span class="mini-claim">${Number(e.claim[0])} × ${esc(e.claim[1] === 'T' ? '10' : e.claim[1])}</span>`;
   if (e.kind === 'chat') {
     return `<li class="chat${e.pid === st.me ? ' mine' : ''}"><span class="who">${esc(e.name || '')}</span> ${esc(e.text)}</li>`;
   }
@@ -567,7 +568,7 @@ function tick() {
 // ===================================================================== events
 function onClick(e) {
   unlock();
-  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-pick]');
+  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-card],[data-rank],[data-pick]');
   if (!t || t.disabled) return;
   if (t.dataset.pick) {
     S.pick = t.dataset.pick;
