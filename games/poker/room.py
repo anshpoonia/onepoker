@@ -10,7 +10,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from felt.room import BasePlayer, BaseRoom, GameError, as_int
+from felt.chip_room import ChipPlayer, ChipRoom
+from felt.room import GameError
 from felt.room import clean_settings as _clean_settings
 
 from felt.cards import shuffled_deck
@@ -62,18 +63,14 @@ def clean_settings(raw, base: dict) -> dict:
 
 
 @dataclass
-class Player(BasePlayer):
-    stack: int = 0
-    buy_in: int = 0
+class Player(ChipPlayer):
     sitting_out: bool = False
     away: str | None = None  # why they were sat out automatically: "disconnected" | "timeout"
     leaving: bool = False
     missed: int = 0
-    rebuys: int = 0
-    pending_chips: int = 0
 
 
-class Room(BaseRoom):
+class Room(ChipRoom):
     GAME = "poker"
     TITLE = "Texas Hold'em"
     MAX_PLAYERS = MAX_PLAYERS
@@ -122,13 +119,16 @@ class Room(BaseRoom):
 
     # --------------------------------------------------------- membership
 
-    def on_join(self, p, adopted: bool = False) -> None:
-        stack = self.settings["starting_stack"]
-        p.stack = stack
-        p.buy_in = stack
-        if not adopted:
-            self._log(f"{p.name} sat down with {stack:,}", kind="join", pid=p.id)
-            self._deal_soon_if_idle()
+    def chips_locked(self, p) -> bool:
+        return self.in_active_hand(p.id)
+
+    def after_chips(self, p) -> None:
+        self._deal_soon_if_idle()
+
+    def after_rebuy(self, p) -> None:
+        if p.away is None:
+            p.sitting_out = False
+        self._deal_soon_if_idle()
 
     def on_connect(self, p) -> None:
         if p.away == "disconnected" and p.sitting_out:
@@ -147,10 +147,6 @@ class Room(BaseRoom):
         if not kicked:
             self._log(f"{p.name} will leave after this hand", kind="system", pid=p.id)
         return True
-
-    def departure(self, p) -> tuple[dict, str]:
-        total = p.stack + p.pending_chips
-        return {"buy_in": p.buy_in, "cash_out": total}, f"{p.name} left with {total:,}"
 
     # ------------------------------------------------------- game control
 
@@ -198,10 +194,8 @@ class Room(BaseRoom):
             self._log(f"Hand #{self.hand.number} cancelled — all bets returned", kind="system")
             self.hand = None
             self.hand_settled = True
+        self.apply_pending()
         for p in list(self.players.values()):  # anyone who left mid-hand cashes out now
-            if p.pending_chips:
-                p.stack += p.pending_chips
-                p.pending_chips = 0
             if p.leaving:
                 self._remove(p)
         self._game_over()
@@ -226,16 +220,11 @@ class Room(BaseRoom):
         self._require_host(pid)
         if self.status == "playing":
             raise GameError("End the current game first")
-        stack = self.settings["starting_stack"]
+        stack = self.reset_chips()
         for p in self.players.values():
-            p.stack = stack
-            p.buy_in = stack
-            p.rebuys = 0
-            p.pending_chips = 0
             p.sitting_out = False
             p.away = None
             p.missed = 0
-        self.departed = []
         self.hand = None
         self.hand_settled = True
         self.hand_no = 0
@@ -262,40 +251,6 @@ class Room(BaseRoom):
             m = new["blind_up_minutes"]
             self.level_started_at = self.clock()
             self._log(f"Blinds double every {m} min" if m else "Blind increases off", kind="system")
-
-    def give_chips(self, pid, target, amount) -> None:
-        self._require_host(pid)
-        p = self._player_target(target)
-        amount = as_int(amount)
-        if not 1 <= amount <= 1_000_000_000:
-            raise GameError("Amount must be between 1 and 1,000,000,000")
-        p.buy_in += amount
-        if self.in_active_hand(p.id):
-            p.pending_chips += amount
-            self._log(f"Host added {amount:,} chips for {p.name} (after this hand)", kind="system", pid=p.id)
-        else:
-            p.stack += amount
-            self._log(f"Host added {amount:,} chips for {p.name}", kind="system", pid=p.id)
-            self._deal_soon_if_idle()
-        self._changed()
-
-    def rebuy(self, pid) -> None:
-        p = self._player(pid)
-        if not self.settings["allow_rebuy"]:
-            raise GameError("Rebuys are turned off — ask the host for chips")
-        if self.status == "over":
-            raise GameError("The game is over")
-        if p.stack > 0 or self.in_active_hand(pid):
-            raise GameError("You can only rebuy when you're out of chips")
-        amount = self.settings["starting_stack"]
-        p.stack += amount
-        p.buy_in += amount
-        p.rebuys += 1
-        if p.away is None:
-            p.sitting_out = False
-        self._log(f"{p.name} rebought for {amount:,}", kind="system", pid=pid)
-        self._deal_soon_if_idle()
-        self._changed()
 
     def _deal_soon_if_idle(self) -> None:
         """Kick off the next hand if the table is running but idle (e.g. someone
@@ -336,12 +291,6 @@ class Room(BaseRoom):
 
     def cmd_start(self, pid, msg):
         self.start(pid)
-
-    def cmd_give(self, pid, msg):
-        self.give_chips(pid, msg.get("target"), msg.get("amount"))
-
-    def cmd_rebuy(self, pid, msg):
-        self.rebuy(pid)
 
     def cmd_pause(self, pid, msg):
         self.set_paused(pid, bool(msg.get("value")))
@@ -450,10 +399,8 @@ class Room(BaseRoom):
     def _next_hand(self) -> None:
         self.next_hand_at = None
         # Departures, chips granted mid-hand.
+        self.apply_pending()
         for p in list(self.players.values()):
-            if p.pending_chips:
-                p.stack += p.pending_chips
-                p.pending_chips = 0
             if p.leaving:
                 self._remove(p)
         if self.status != "playing":
@@ -548,18 +495,6 @@ class Room(BaseRoom):
                 return hp.stack
         return p.stack
 
-    def standings(self) -> list[dict]:
-        rows = []
-        for p in self.players.values():
-            total = p.stack + p.pending_chips
-            rows.append({"id": p.id, "name": p.name, "buy_in": p.buy_in, "final": total,
-                         "net": total - p.buy_in, "left": False})
-        for d in self.departed:
-            rows.append({"id": d["id"], "name": d["name"], "buy_in": d["buy_in"], "final": d["cash_out"],
-                         "net": d["cash_out"] - d["buy_in"], "left": True})
-        rows.sort(key=lambda r: r["net"], reverse=True)
-        return rows
-
     def waiting_reason(self) -> str | None:
         base = super().waiting_reason()
         if base or self.status != "playing":
@@ -578,14 +513,10 @@ class Room(BaseRoom):
     def player_view(self, p: Player) -> dict:
         in_hand = self.in_active_hand(p.id)
         return {
-            "stack": self._display_stack(p),
+            **self.chip_view(p, self._display_stack(p)),
             "sitting_out": p.sitting_out,
             "away": p.away,
             "leaving": p.leaving,
-            "buy_in": p.buy_in,
-            "net": p.stack + p.pending_chips - p.buy_in,
-            "pending_chips": p.pending_chips,
-            "rebuys": p.rebuys,
             "in_hand": in_hand,
             "busted": p.stack == 0 and not in_hand,
         }

@@ -3,6 +3,7 @@
 To add a game: create ``games/<id>/room.py`` with a ``BaseRoom`` subclass,
 register it here, and add a client module under ``public/js/games/<id>``.
 """
+from games.blackjack.room import Room as BlackjackRoom
 from games.bluff.room import Room as BluffRoom
 from games.dice.room import Room as DiceRoom
 from games.poker.room import Room as PokerRoom
@@ -11,6 +12,7 @@ GAMES = {
     PokerRoom.GAME: PokerRoom,
     DiceRoom.GAME: DiceRoom,
     BluffRoom.GAME: BluffRoom,
+    BlackjackRoom.GAME: BlackjackRoom,
 }
 
 DEFAULT_GAME = PokerRoom.GAME

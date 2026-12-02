@@ -3,6 +3,7 @@ import { $, $$, fmt, esc, hue, initials, setHTML, cardHTML } from '../util.js';
 import { seatPoint, orderedPlayers, fitTable, setRing, POD_HTML } from '../table.js';
 import { sfx } from '../sound.js';
 import { verifyHand } from '../fair.js';
+import { chipNums, departedChipRow, giveActions, submitGive, standingsTable } from '../chips.js';
 
 const ACTION_LABEL = { fold: 'Fold', check: 'Check', call: 'Call', bet: 'Bet', raise: 'Raise', 'all-in': 'All-in', SB: 'SB', BB: 'BB' };
 
@@ -704,32 +705,20 @@ export function playerRow(p) {
     p.leaving ? 'leaving' : '',
     p.pending_chips ? `+${fmt(p.pending_chips)} next hand` : '',
   ];
-  const cls = p.net > 0 ? 'pos' : p.net < 0 ? 'neg' : 'zero';
-  return { status, nums: `<div>${fmt(p.stack)}</div><div class="${cls}">${p.net > 0 ? '+' : ''}${fmt(p.net)}</div>` };
+  return { status, nums: chipNums(p) };
 }
 
 export function departedRow(r) {
-  const cls = r.net > 0 ? 'pos' : r.net < 0 ? 'neg' : 'zero';
-  return { status: `cashed out ${fmt(r.final)}`, nums: `<div class="${cls}">${r.net > 0 ? '+' : ''}${fmt(r.net)}</div>` };
+  return departedChipRow(r);
 }
 
 // Extra host buttons on a player row (chips).
 export function hostRowActions(p, st, giveOpen) {
-  if (giveOpen === p.id) {
-    return { replace: `<form class="give-form" data-give="${p.id}"><input type="number" min="1" inputmode="numeric" placeholder="Chips" value="${st.room.settings.starting_stack}"><button class="btn small primary" type="submit">Add</button><button class="btn small ghost" type="button" data-act="give-cancel">✕</button></form>` };
-  }
-  return { html: `<button class="btn small" data-g="give" data-id="${p.id}">+ Chips</button>` };
+  return giveActions(p, st, giveOpen);
 }
 
 export function onSubmit(e) {
-  const form = e.target.closest('[data-give]');
-  if (!form) return false;
-  e.preventDefault();
-  const amount = Number($('input', form).value);
-  if (!(amount > 0)) { ctx.toast('Enter a positive number of chips', 'err'); return true; }
-  ctx.send({ t: 'give', target: form.dataset.give, amount: Math.round(amount) });
-  ctx.setGiveOpen(null);
-  return true;
+  return submitGive(e, ctx);
 }
 
 export function prefsHTML() {
@@ -759,10 +748,7 @@ export function overModal(st) {
   const winner = st.players.find((p) => p.id === st.room.winner);
   const sole = winner && st.players.filter((p) => p.stack > 0).length === 1;
   const titleText = sole ? `${esc(winner.name)} takes it all!` : 'Game over';
-  const table = `<table class="standings"><thead><tr><th>Player</th><th>Bought in</th><th>Final</th><th>Net</th></tr></thead><tbody>${rows.map((r, i) => {
-    const cls = r.net > 0 ? 'pos' : r.net < 0 ? 'neg' : 'zero';
-    return `<tr class="${i === 0 && r.net > 0 ? 'first' : ''}"><td>${i === 0 && r.net > 0 ? '🥇 ' : ''}${esc(r.name)}${r.left ? ' <small class="zero">(left)</small>' : ''}</td><td>${fmt(r.buy_in)}</td><td>${fmt(r.final)}</td><td class="${cls}">${r.net > 0 ? '+' : ''}${fmt(r.net)}</td></tr>`;
-  }).join('')}</tbody></table>`;
+  const table = standingsTable(rows);
   return {
     key: `${st.room.code}-poker-${st.room.hand_no}-${st.room.winner}`,
     html: `<div class="trophy">🏆</div><h2>${titleText}</h2><p class="sub">${fmt(st.room.hand_no)} hands played</p>${table}`,

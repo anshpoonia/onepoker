@@ -417,5 +417,50 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(me["cards"]), 17)
 
 
+    async def test_blackjack_round_over_the_wire(self):
+        host = await self.client()
+        await host.send(t="create", game="blackjack", name="Host", settings={"decks": 1, "turn_seconds": 0})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        everyone = [host, guest]
+        await host.send(t="start")
+        await host.wait(lambda c: c.state["room"]["phase"] == "betting")
+        await host.send(t="bet", amount=50)
+        await guest.send(t="bet", amount=20)
+        await host.wait(lambda c: c.state["round"] is not None, timeout=6)
+        for _ in range(40):
+            st = host.state
+            if st["room"]["phase"] != "round":
+                break
+            rd = st["round"]
+            moved = False
+            for c in everyone:
+                legal = c.state.get("legal")
+                if not legal:
+                    continue
+                if "insurance" in legal:
+                    await c.send(t="insure", value=False, round=legal["round"])
+                else:
+                    await c.send(t="stand", seq=legal["seq"], round=legal["round"])
+                moved = True
+                break
+            await host.wait(lambda c, s=rd["seq"], ph=st["room"]["phase"]:
+                            c.state["room"]["phase"] != ph or (c.state["round"] and c.state["round"]["seq"] != s),
+                            timeout=6)
+        await host.wait(lambda c: c.state["room"]["phase"] == "results", timeout=8)
+        hole = host.state["round"]["dealer"]["cards"][1]
+        # The hole card never appeared before the dealer turned it over.
+        for c in everyone:
+            for m in c.msgs:
+                if m["t"] == "state" and m.get("round") and m["round"]["dealer"]["hole"]:
+                    self.assertNotIn(f'"{hole}"', json.dumps(m["round"]))
+        await host.send(t="end")
+        await guest.wait(lambda c: any(m["t"] == "event" and m.get("type") == "shoe" for m in c.msgs))
+        self.assertEqual(guest.state["room"]["status"], "over")
+        self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
+
+
 if __name__ == "__main__":
     unittest.main()

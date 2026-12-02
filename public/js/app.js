@@ -101,6 +101,7 @@ function handleMessage(m) {
       break;
     case 'event':
       if (m.type === 'react') showReaction(m.pid, m.emoji);
+      else S.mod?.onEvent?.(m);
       break;
     case 'pong':
       if (m.now) S.offset = m.now - Date.now();
@@ -295,13 +296,14 @@ function lobbyBox(st) {
   const r = st.room;
   const n = st.players.length;
   const host = isHost(st);
-  const sub = n < 2 ? 'Waiting for at least one more player…' : host ? `${n} players here — start when everyone's in` : 'Waiting for the host to start the game';
+  const min = S.mod?.meta.minPlayers ?? 2;
+  const sub = n < min ? 'Waiting for at least one more player…' : host ? `${n} ${n === 1 ? 'player' : 'players'} here — start when everyone's in` : 'Waiting for the host to start the game';
   return `<div class="lobby-box">
     <div class="sub">Invite friends with this code</div>
     <div class="lobby-code">${esc(r.code)}</div>
     <div class="lobby-actions">
       <button class="btn small" data-act="copy">Copy invite link</button>
-      ${host ? `<button class="btn primary small" data-act="start" ${n < 2 ? 'disabled' : ''}>Start game</button>` : ''}
+      ${host ? `<button class="btn primary small" data-act="start" ${n < min ? 'disabled' : ''}>${esc(S.mod?.meta.startLabel || 'Start game')}</button>` : ''}
     </div>
     <div class="sub">${esc(sub)}</div></div>`;
 }
@@ -568,7 +570,7 @@ function tick() {
 // ===================================================================== events
 function onClick(e) {
   unlock();
-  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-card],[data-rank],[data-pick]');
+  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-card],[data-rank],[data-chip],[data-pick]');
   if (!t || t.disabled) return;
   if (t.dataset.pick) {
     S.pick = t.dataset.pick;

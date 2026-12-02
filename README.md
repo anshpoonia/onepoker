@@ -1,4 +1,4 @@
-# ♠🎲🃏 Felt — game night with friends
+# ♠🂡🎲🃏 Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
@@ -7,6 +7,9 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 
 - **Texas Hold'em**: no-limit poker with play chips. Blinds and heads-up rules,
   min-raise and short all-in rules, side pots, split pots, rebuys, rising blinds.
+- **Blackjack**: everyone plays against the house. The host picks a 1, 2, 4, 6 or
+  8-deck shoe and how deep it's dealt, so card counting really works. Blackjack pays
+  3:2, with insurance, doubles, splits and optional surrender.
 - **Liar's Dice**: everyone hides dice under a cup and bids on what's on the whole
   table. Call "Liar!" or "Spot on!", lose dice, last cup standing wins. Wild 1s,
   an odds helper, and a running scoreboard across games.
@@ -28,7 +31,9 @@ code and chat carry over.
 - **Provably fair.** Every deck and every roll of the dice is committed (salted
   SHA-256) before play; when the cards or cups are revealed your browser checks them
   against that commitment. In Bluff, the whole deal, including the hidden leftover
-  cards, is revealed and checked when the game ends.
+  cards, is revealed and checked when the game ends. In Blackjack, every shoe's order
+  is locked in before the first bet, so the dealer can't react to what you bet, and it
+  is published and checked when the shoe is retired.
 
 ## Run it locally
 
@@ -87,6 +92,37 @@ Final standings show everyone's buy-in, final stack and net.
 **Keys:** `F` fold · `C` check/call · `R` open raise (↑/↓ adjust, `Enter` confirm, `Esc` cancel).
 **Pre-actions:** tick *Check/Fold*, *Check*, *Call* or *Call any* while you wait.
 
+### Blackjack
+
+Standard American casino rules, everyone against the dealer:
+
+- **Betting:** pick chips and press *Bet*. Once someone bets, everyone else has 15
+  seconds; the cards come out as soon as everyone has bet or chosen *Sit out*. Tick
+  *Same bet every round* to keep playing without touching anything.
+- **The deal:** two cards face up for each player; the dealer gets one up and one face
+  down. If the dealer shows an ace, **insurance** is offered (costs half your bet, pays
+  2:1; with a blackjack it's "even money"). If the dealer shows an ace or a ten, the dealer
+  **peeks**, and a dealer blackjack ends the round at once.
+- **Your turn:** **Hit**, **Stand**, **Double** (any first two cards, one more card),
+  **Split** pairs of equal value (up to 4 hands, double after split allowed, split aces
+  get one card each), and **Surrender** if the host enables it.
+- **The dealer** draws to 17 and stands on soft 17, or hits it if the host picks H17.
+- **Payouts:** blackjack 3:2 (rounded down to whole chips), wins 1:1, ties push. A 21
+  after a split isn't a blackjack.
+- **The shoe:** 1, 2, 4, 6 or 8 decks, reshuffled at the cut card (the host sets how deep,
+  50–90%). The shoe and discard tray on the table show how much is left. Cards dealt
+  since the shuffle stay dealt, so counting pays off, especially with fewer decks
+  and a deep cut.
+- **Hints** (on by default): the basic-strategy move for your hand, your chance of busting
+  if you hit, and the dealer's chance of busting.
+- **Count helper** (off by default, so counting stays a skill): the Hi-Lo running count and
+  true count, shown under the shoe.
+- The table runs until the host closes it. Final standings show everyone's net, plus
+  the house's.
+
+**Keys:** `H` hit · `S` stand · `D` double · `P` split · `R` surrender · `Y`/`N`
+insurance · `Enter` place your bet.
+
 ### Liar's Dice
 
 - Everyone starts with the same number of dice (5 by default) and rolls in secret.
@@ -137,8 +173,8 @@ card to select every card of that rank.
 ### Host tools (Host tab)
 
 Pause/resume, end game, new game, switch game, change settings, make someone else
-host, remove a player. Poker adds chip grants and rebuys; Liar's Dice and Bluff add a
-scoreboard reset.
+host, remove a player. Poker and Blackjack add chip grants and rebuys; Liar's Dice and
+Bluff add a scoreboard reset.
 If the host disappears for 90 seconds, hosting passes to the next connected player.
 
 ## Project layout
@@ -149,18 +185,20 @@ felt/                  the shared platform, game-agnostic
   app.py               HTTP + WebSocket server, rooms, persistence, game switching
   room.py              BaseRoom: seats, host, presence, chat, timers, log, saving
   match_room.py        MatchRoom: turn clock, away players, reveals, scoreboard
+  chip_room.py         ChipRoom: chip ledger, grants, rebuys, cash-outs, standings
   cards.py             decks and CSPRNG shuffles
   fairness.py          salted SHA-256 commitments for cards and dice
   ws.py                small RFC 6455 WebSocket implementation
 games/
   __init__.py          the game registry
   poker/               hand evaluator, hand engine, PokerRoom
+  blackjack/           shoe + round engine, BlackjackRoom
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (poker.js, dice.js, bluff.js) + registry
-  js/{net,sound,fair,table,forms,match,util}.js   shared client libraries
+  js/games/            one module per game (poker, blackjack, dice, bluff) + registry
+  js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
 tests/                 unit, fuzz, chaos and end-to-end tests
 ```
 
@@ -169,9 +207,9 @@ tests/                 unit, fuzz, chaos and end-to-end tests
 1. **Server:** write a pure engine for one game, then a room in `games/<id>/room.py`.
    For turn-based games, subclass `MatchRoom`: implement `new_match()` and the
    `cmd_<move>` handlers, and the turn clock, away players, reveals, scoreboard and
-   saving come with it (see `games/dice` and `games/bluff`, each about 100 lines). For
-   anything else, subclass `BaseRoom` directly, as poker does. Register it in
-   `games/__init__.py`.
+   saving come with it (see `games/dice` and `games/bluff`, each about 100 lines). Games
+   played for chips subclass `ChipRoom` to get the money ledger, grants, rebuys and
+   standings (poker and blackjack do). Register it in `games/__init__.py`.
 2. **Client:** create `public/js/games/<id>.js` exporting `meta` (title, blurb,
    settings fields) plus `mount`, `render`, `onState` and the drawer hooks; list it in
    `public/js/games/index.js`.
@@ -185,15 +223,18 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-149 tests, including:
+195 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
-  and Bluff games, mixing in illegal moves and mid-game save/restore. Poker checks that
+  and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
+  mid-game save/restore. Poker checks that
   chips are conserved, nobody wins more than they covered, the best hand always wins
   part of the pot, and every hand ends. Dice checks that dice change by exactly one per
   call, every reveal verifies against its commitment, and every game ends with one
   winner. Bluff checks that all 52 cards are always somewhere and never in two places,
-  whoever is on the clock can act, and placings are consistent.
+  whoever is on the clock can act, and placings are consistent. Blackjack re-derives
+  every payout from the rules (3:2, insurance, doubles, splits, surrender) and checks
+  each player's chips to the exact chip.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and
   pauses at every kind of room. They assert the ledger always balances and a running
   game is never left with nobody on the clock.

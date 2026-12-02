@@ -6,7 +6,7 @@
 // *before* play, and (2) each shown item hashes to the value committed at its
 // position. Items nobody saw stay secret.
 
-async function sha256hex(text) {
+export async function sha256hex(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
