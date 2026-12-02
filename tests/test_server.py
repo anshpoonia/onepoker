@@ -1,0 +1,246 @@
+"""End-to-end tests against the real server over real sockets."""
+import asyncio
+import json
+import random
+import tempfile
+import unittest
+from pathlib import Path
+
+from poker import ws as wslib
+from poker.app import App
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class Client:
+    def __init__(self, ws):
+        self.ws = ws
+        self.msgs = []
+        self.state = None
+        self.joined = None
+        self.changed = asyncio.Event()
+        self.task = asyncio.create_task(self._read())
+
+    @classmethod
+    async def open(cls, port):
+        return cls(await wslib.connect("127.0.0.1", port))
+
+    async def _read(self):
+        while True:
+            raw = await self.ws.recv()
+            if raw is None:
+                self.changed.set()
+                return
+            m = json.loads(raw)
+            self.msgs.append(m)
+            if m["t"] == "state":
+                self.state = m
+            if m["t"] == "joined":
+                self.joined = m
+            self.changed.set()
+
+    async def send(self, **msg):
+        await self.ws.send(json.dumps(msg))
+
+    async def wait(self, pred, timeout=5.0):
+        async def loop():
+            while not pred(self):
+                self.changed.clear()
+                await self.changed.wait()
+        await asyncio.wait_for(loop(), timeout)
+
+    def errors(self):
+        return [m for m in self.msgs if m["t"] == "error"]
+
+    async def close(self):
+        await self.ws.close()
+        self.task.cancel()
+
+
+async def http_get(port, path, headers=""):
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(f"GET {path} HTTP/1.1\r\nHost: x\r\n{headers}\r\n".encode())
+    await writer.drain()
+    data = await reader.read()
+    writer.close()
+    head, _, body = data.partition(b"\r\n\r\n")
+    return int(head.split()[1]), head.decode(), body
+
+
+class ServerTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = App(ROOT / "public", self.tmp.name)
+        await self.app.start("127.0.0.1", 0)
+        self.port = self.app.port
+        self.clients = []
+
+    async def asyncTearDown(self):
+        for c in self.clients:
+            try:
+                await c.close()
+            except Exception:
+                pass
+        await self.app.stop()
+        self.tmp.cleanup()
+
+    async def client(self):
+        c = await Client.open(self.port)
+        self.clients.append(c)
+        return c
+
+    async def table(self, n=3, **settings):
+        host = await self.client()
+        await host.send(t="create", name="Host", settings={"starting_stack": 500, "small_blind": 5, "big_blind": 10, **settings})
+        await host.wait(lambda c: c.joined and c.state)
+        code = host.joined["room"]
+        others = []
+        for i in range(n - 1):
+            c = await self.client()
+            await c.send(t="join", room=code.lower(), name=f"Guest{i}")
+            await c.wait(lambda c: c.joined and c.state)
+            others.append(c)
+        await host.wait(lambda c: len(c.state["players"]) == n)
+        return code, host, others
+
+    async def test_static_files_and_health(self):
+        status, head, body = await http_get(self.port, "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"<!doctype html>", body.lower())
+        status, head, body = await http_get(self.port, "/js/app.js", "Accept-Encoding: gzip\r\n")
+        self.assertEqual(status, 200)
+        self.assertIn("Content-Encoding: gzip", head)
+        status, _, body = await http_get(self.port, "/healthz")
+        self.assertEqual(json.loads(body)["ok"], True)
+        for bad in ("/../server.py", "/..%2fserver.py", "/nope.html", "/js/../../server.py"):
+            status, _, _ = await http_get(self.port, bad)
+            self.assertEqual(status, 404, bad)
+
+    async def test_full_hand_over_the_wire_without_leaks(self):
+        code, host, others = await self.table(3)
+        everyone = [host, *others]
+        await host.send(t="start")
+        rng = random.Random(3)
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            st = host.state
+            if st["hand"] and st["hand"]["phase"] == "complete":
+                break
+            for c in everyone:
+                if c.state.get("legal"):
+                    legal = c.state["legal"]
+                    action = rng.choice(["call", "check"]) if not legal["check"] else "check"
+                    if not legal["check"] and legal["call"] == 0:
+                        action = "fold"
+                    await c.send(t="act", action=action if not legal["check"] else "check",
+                                 seq=legal["seq"], hand=legal["hand"])
+                    await c.wait(lambda cc, s=legal["seq"]: not cc.state.get("legal") or cc.state["legal"]["seq"] != s)
+                    break
+        await host.wait(lambda c: c.state["hand"]["phase"] == "complete", timeout=10)
+        # Nobody ever received someone else's hidden hole cards.
+        for c in everyone:
+            mine = c.joined["pid"]
+            for m in c.msgs:
+                if m["t"] != "state" or not m["hand"]:
+                    continue
+                for p in m["hand"]["players"]:
+                    if p["id"] != mine and not p["shown"]:
+                        self.assertIsNone(p["cards"])
+        self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
+
+    async def test_bad_requests_get_errors_not_crashes(self):
+        c = await self.client()
+        await c.ws.send("this is not json")
+        await c.send(t="join", room="ZZZZ", name="x")
+        await c.send(t="act", action="call")
+        await c.send(t="create", name="", settings={})
+        await c.send(t="create", name="A", settings={"small_blind": 50, "big_blind": 10})
+        await c.wait(lambda cc: len(cc.errors()) >= 5)
+        codes = [e.get("code") for e in c.errors()]
+        self.assertIn("no_room", codes)
+        self.assertIn("no_seat", codes)
+        # Still alive and usable afterwards.
+        await c.send(t="create", name="A", settings={})
+        await c.wait(lambda cc: cc.joined)
+
+    async def test_out_of_turn_and_stale_actions_rejected(self):
+        code, host, others = await self.table(3)
+        await host.send(t="start")
+        await host.wait(lambda c: c.state["hand"] is not None)
+        everyone = [host, *others]
+        actor = next(c for c in everyone if c.state.get("legal"))
+        bystander = next(c for c in everyone if c is not actor)
+        await bystander.send(t="act", action="call", seq=0, hand=1)
+        await bystander.wait(lambda c: c.errors())
+        legal = actor.state["legal"]
+        await actor.send(t="act", action="call", seq=legal["seq"], hand=legal["hand"])
+        await actor.send(t="act", action="call", seq=legal["seq"], hand=legal["hand"])
+        await actor.wait(lambda c: c.errors())
+        self.assertEqual(actor.errors()[-1]["code"], "stale")
+
+    async def test_reconnect_resumes_seat(self):
+        code, host, (guest,) = await self.table(2)
+        pid, token = guest.joined["pid"], guest.joined["token"]
+        await guest.close()
+        await host.wait(lambda c: not next(p for p in c.state["players"] if p["id"] == pid)["connected"])
+        again = await self.client()
+        await again.send(t="resume", room=code, token=token)
+        await again.wait(lambda c: c.joined and c.state)
+        self.assertEqual(again.joined["pid"], pid)
+        await host.wait(lambda c: next(p for p in c.state["players"] if p["id"] == pid)["connected"])
+        # A bad token is refused.
+        bad = await self.client()
+        await bad.send(t="resume", room=code, token="nope")
+        await bad.wait(lambda c: c.errors())
+        self.assertEqual(bad.errors()[0]["code"], "no_seat")
+
+    async def test_second_tab_replaces_first(self):
+        code, host, (guest,) = await self.table(2)
+        tab2 = await self.client()
+        await tab2.send(t="resume", room=code, token=guest.joined["token"])
+        await tab2.wait(lambda c: c.joined)
+        await guest.wait(lambda c: any(m["t"] == "replaced" for m in c.msgs))
+
+    async def test_kick_and_leave(self):
+        code, host, (a, b) = await self.table(3)
+        await host.send(t="kick", target=a.joined["pid"])
+        await a.wait(lambda c: any(m["t"] == "kicked" for m in c.msgs))
+        await b.send(t="leave")
+        await b.wait(lambda c: any(m["t"] == "left" for m in c.msgs))
+        await host.wait(lambda c: len(c.state["players"]) == 1)
+        self.assertEqual(len([r for r in host.state["standings"] if r["left"]]), 2)
+
+    async def test_reactions_and_chat(self):
+        code, host, (guest,) = await self.table(2)
+        await guest.send(t="react", emoji="🔥")
+        await host.wait(lambda c: any(m["t"] == "event" and m["emoji"] == "🔥" for m in c.msgs))
+        await guest.send(t="chat", text="  nice   hand  \u0000")
+        await host.wait(lambda c: any(e["kind"] == "chat" and e["text"] == "nice hand" for e in c.state["log"]))
+
+    async def test_oversized_message_closes_connection(self):
+        c = await self.client()
+        await c.ws.send("x" * 20000)
+        await asyncio.wait_for(c.task, 3)
+        self.assertTrue(c.ws.closed)
+
+    async def test_restart_restores_tables(self):
+        code, host, (guest,) = await self.table(2)
+        await host.send(t="start")
+        await host.wait(lambda c: c.state["hand"] is not None)
+        token = guest.joined["token"]
+        for c in self.clients:
+            await c.close()
+        self.clients = []
+        await self.app.stop()
+        self.app = App(ROOT / "public", self.tmp.name)
+        await self.app.start("127.0.0.1", 0)
+        self.port = self.app.port
+        again = await self.client()
+        await again.send(t="resume", room=code, token=token)
+        await again.wait(lambda c: c.state and c.state["hand"])
+        self.assertEqual(again.state["hand"]["number"], 1)
+        self.assertEqual(again.joined["pid"], guest.joined["pid"])
+
+
+if __name__ == "__main__":
+    unittest.main()

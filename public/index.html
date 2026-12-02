@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Felt · Hold'em with friends</title>
+  <meta name="description" content="Private Texas Hold'em tables for you and your friends. No accounts, no downloads.">
+  <meta name="theme-color" content="#0a0e13">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <!-- ============================================================ landing -->
+  <section id="landing" class="screen landing">
+    <div class="landing-inner">
+      <header class="brand">
+        <div class="brand-mark" aria-hidden="true"><span>♠</span><span>♥</span></div>
+        <h1>Felt</h1>
+        <p class="tagline">Private Texas Hold'em tables for you and your friends.<br>No accounts. No downloads. Just deal.</p>
+      </header>
+
+      <div class="landing-grid">
+        <form id="host-form" class="panel" autocomplete="off">
+          <h2>Host a table</h2>
+          <label class="field">
+            <span>Your name</span>
+            <input name="name" maxlength="16" placeholder="e.g. Ansh" required>
+          </label>
+          <div class="row2">
+            <label class="field">
+              <span>Starting chips</span>
+              <input name="starting_stack" type="number" inputmode="numeric" min="1" value="1000" required>
+            </label>
+            <label class="field">
+              <span>Turn timer</span>
+              <select name="turn_seconds">
+                <option value="15">15 sec</option>
+                <option value="30" selected>30 sec</option>
+                <option value="45">45 sec</option>
+                <option value="60">60 sec</option>
+                <option value="120">2 min</option>
+                <option value="0">No limit</option>
+              </select>
+            </label>
+          </div>
+          <div class="row2">
+            <label class="field">
+              <span>Small blind</span>
+              <input name="small_blind" type="number" inputmode="numeric" min="1" value="5" required>
+            </label>
+            <label class="field">
+              <span>Big blind</span>
+              <input name="big_blind" type="number" inputmode="numeric" min="1" value="10" required>
+            </label>
+          </div>
+          <details class="more">
+            <summary>More options</summary>
+            <div class="row2">
+              <label class="field">
+                <span>Ante</span>
+                <input name="ante" type="number" inputmode="numeric" min="0" value="0">
+              </label>
+              <label class="field">
+                <span>Blinds double every</span>
+                <select name="blind_up_minutes">
+                  <option value="0" selected>Never</option>
+                  <option value="10">10 min</option>
+                  <option value="15">15 min</option>
+                  <option value="20">20 min</option>
+                  <option value="30">30 min</option>
+                  <option value="45">45 min</option>
+                </select>
+              </label>
+            </div>
+            <label class="check">
+              <input name="allow_rebuy" type="checkbox">
+              <span>Allow rebuys — busted players can buy back in for the starting stack</span>
+            </label>
+          </details>
+          <p class="form-error" data-error></p>
+          <button class="btn primary big" type="submit">Create table</button>
+        </form>
+
+        <form id="join-form" class="panel" autocomplete="off">
+          <h2>Join a table</h2>
+          <label class="field">
+            <span>Table code</span>
+            <input name="room" class="code-input" maxlength="4" placeholder="ABCD" required autocapitalize="characters" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>Your name</span>
+            <input name="name" maxlength="16" placeholder="e.g. Sam" required>
+          </label>
+          <p class="form-error" data-error></p>
+          <button class="btn primary big" type="submit">Take a seat</button>
+          <div id="rejoin" class="rejoin hidden"></div>
+          <ul class="howto">
+            <li><b>Host</b> creates a table and shares the 4-letter code or link.</li>
+            <li>Everyone gets the same starting chips. Standard no-limit Hold'em rules.</li>
+            <li>Refresh or lose signal? You'll be put right back in your seat.</li>
+          </ul>
+        </form>
+      </div>
+      <p class="fineprint">Play-money only. Chips have no cash value.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ game -->
+  <section id="game" class="screen game hidden">
+    <header class="topbar">
+      <div class="tb-left">
+        <button id="btn-leave-top" class="icon-btn" title="Leave table" aria-label="Leave table">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button id="code-chip" class="code-chip" title="Copy invite link">
+          <span class="code-label">Table</span><b id="room-code">····</b>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+        </button>
+      </div>
+      <div class="tb-mid">
+        <span class="pill" id="pill-blinds">Blinds —</span>
+        <span class="pill subtle" id="pill-hand"></span>
+        <span class="pill warn hidden" id="pill-blindup"></span>
+        <span class="pill fair hidden" id="pill-fair" title="Shuffle commitment">🔒</span>
+      </div>
+      <div class="tb-right">
+        <button id="btn-sound" class="icon-btn" title="Sound" aria-label="Toggle sound"></button>
+        <button id="btn-drawer" class="icon-btn drawer-toggle" title="Log, chat & players" aria-label="Open log and chat">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="badge hidden" id="unread"></span>
+        </button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <div class="table-wrap" id="table-wrap">
+        <div class="table" id="table">
+          <div class="rail"></div>
+          <div class="felt">
+            <div class="felt-mark">FELT</div>
+            <div class="center">
+              <div class="pot" id="pot"></div>
+              <div class="board" id="board"></div>
+              <div class="center-msg" id="center-msg"></div>
+            </div>
+          </div>
+          <div id="bets"></div>
+          <div id="seats"></div>
+          <div class="dealer-btn hidden" id="dealer-btn">D</div>
+        </div>
+      </div>
+
+      <aside class="drawer" id="drawer">
+        <div class="drawer-head">
+          <nav class="tabs" role="tablist">
+            <button class="tab active" data-tab="log" role="tab">Log &amp; chat<span class="dot hidden" id="tab-dot"></span></button>
+            <button class="tab" data-tab="players" role="tab">Players</button>
+            <button class="tab hidden" data-tab="host" role="tab" id="tab-host">Host</button>
+          </nav>
+          <button class="icon-btn drawer-close" id="btn-drawer-close" aria-label="Close panel">✕</button>
+        </div>
+        <div class="pane active" data-pane="log">
+          <ol class="log" id="log"></ol>
+          <div class="reactions" id="reactions"></div>
+          <form class="chat" id="chat-form" autocomplete="off">
+            <input id="chat-input" maxlength="240" placeholder="Say something…" enterkeyhint="send">
+            <button class="btn small" type="submit">Send</button>
+          </form>
+        </div>
+        <div class="pane" data-pane="players">
+          <div id="players-list"></div>
+          <div class="prefs">
+            <label class="check"><input type="checkbox" id="pref-4color"><span>Four-colour deck</span></label>
+            <button class="btn ghost small" id="btn-leave">Leave table</button>
+          </div>
+        </div>
+        <div class="pane" data-pane="host">
+          <div class="host-controls" id="host-controls"></div>
+          <form id="settings-form" class="settings-form" autocomplete="off">
+            <h3>Table settings</h3>
+            <div class="row2">
+              <label class="field"><span>Small blind</span><input name="small_blind" type="number" min="1" inputmode="numeric"></label>
+              <label class="field"><span>Big blind</span><input name="big_blind" type="number" min="1" inputmode="numeric"></label>
+            </div>
+            <div class="row2">
+              <label class="field"><span>Ante</span><input name="ante" type="number" min="0" inputmode="numeric"></label>
+              <label class="field"><span>Buy-in / rebuy</span><input name="starting_stack" type="number" min="1" inputmode="numeric"></label>
+            </div>
+            <div class="row2">
+              <label class="field"><span>Turn timer</span>
+                <select name="turn_seconds">
+                  <option value="15">15 sec</option><option value="30">30 sec</option><option value="45">45 sec</option>
+                  <option value="60">60 sec</option><option value="120">2 min</option><option value="0">No limit</option>
+                </select>
+              </label>
+              <label class="field"><span>Blinds double</span>
+                <select name="blind_up_minutes">
+                  <option value="0">Never</option><option value="10">10 min</option><option value="15">15 min</option>
+                  <option value="20">20 min</option><option value="30">30 min</option><option value="45">45 min</option>
+                </select>
+              </label>
+            </div>
+            <label class="check"><input name="allow_rebuy" type="checkbox"><span>Allow rebuys</span></label>
+            <p class="hint">Blind changes apply from the next hand.</p>
+            <button class="btn primary" type="submit">Save settings</button>
+          </form>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="dock" id="dock">
+      <div class="dock-inner">
+        <div class="dock-status" id="dock-status"></div>
+        <div class="raise-panel hidden" id="raise-panel">
+          <div class="presets" id="presets"></div>
+          <div class="raise-row">
+            <input type="range" id="raise-slider">
+            <input type="number" id="raise-input" inputmode="numeric">
+          </div>
+        </div>
+        <div class="actions" id="actions"></div>
+      </div>
+    </footer>
+  </section>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="conn" class="conn hidden"><span class="spinner"></span><span id="conn-text">Reconnecting…</span></div>
+</body>
+</html>

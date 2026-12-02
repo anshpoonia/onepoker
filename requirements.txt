@@ -1,0 +1,2 @@
+# Felt has no third-party dependencies — the Python standard library is enough.
+# This file exists so hosting platforms recognise the project as a Python app.

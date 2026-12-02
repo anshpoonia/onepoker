@@ -1,0 +1,15 @@
+# One-click deploy on Render (free tier): https://render.com/docs/blueprint-spec
+# Push this folder to a GitHub repo, then in Render: New → Blueprint → pick the repo.
+services:
+  - type: web
+    name: felt-poker
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DATA_DIR
+        value: /tmp/felt
