@@ -26,6 +26,7 @@ const S = {
   mod: null,
   modId: null,
   pick: null,
+  chatCh: null,
 };
 
 const ctx = {
@@ -41,6 +42,11 @@ const ctx = {
   me,
   lobbyBox,
   tick,
+  // Re-render the log from scratch (e.g. when private messages become visible).
+  rebuildLog() {
+    $('#log').innerHTML = '';
+    S.lastLogId = 0;
+  },
   yourTurn() {
     sfx.turn();
     try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(60); } catch {}
@@ -297,7 +303,7 @@ function lobbyBox(st) {
   const n = st.players.length;
   const host = isHost(st);
   const min = S.mod?.meta.minPlayers ?? 2;
-  const sub = n < min ? 'Waiting for at least one more player…' : host ? `${n} ${n === 1 ? 'player' : 'players'} here — start when everyone's in` : 'Waiting for the host to start the game';
+  const sub = n < min ? (min - n === 1 ? 'Waiting for at least one more player…' : `Waiting for more players — ${min - n} more to start`) : host ? `${n} ${n === 1 ? 'player' : 'players'} here — start when everyone's in` : 'Waiting for the host to start the game';
   return `<div class="lobby-box">
     <div class="sub">Invite friends with this code</div>
     <div class="lobby-code">${esc(r.code)}</div>
@@ -383,6 +389,41 @@ function renderDrawer(st) {
 
   renderPlayers(st);
   renderHost(st);
+  renderChatBox(st);
+}
+
+// Games with private channels (Mafia) describe where you can talk right now.
+function renderChatBox(st) {
+  const spec = S.mod?.chatSpec?.(st) || null;
+  const input = $('#chat-input');
+  const bar = $('#chat-channels');
+  const send = $('#chat-form button');
+  let place = 'Say something…';
+  let closed = false;
+  let barHTML = '';
+  if (spec) {
+    const chans = spec.channels || [];
+    if (!chans.length) {
+      closed = true;
+      place = spec.closed || 'Chat is closed right now';
+      S.chatCh = null;
+    } else {
+      if (!chans.some((c) => c.id === S.chatCh)) S.chatCh = chans[0].id;
+      const cur = chans.find((c) => c.id === S.chatCh);
+      place = cur.placeholder || place;
+      if (chans.length > 1) {
+        barHTML = chans.map((c) => `<button type="button" class="chch ch-${esc(c.id)}${c.id === S.chatCh ? ' on' : ''}" data-act="chat-ch" data-ch="${esc(c.id)}">${esc(c.label)}</button>`).join('');
+      }
+    }
+  } else {
+    S.chatCh = null;
+  }
+  setHTML(bar, barHTML);
+  bar.classList.toggle('hidden', !barHTML);
+  input.placeholder = place;
+  input.disabled = closed;
+  send.disabled = closed;
+  $('#chat-form').dataset.ch = S.chatCh || '';
 }
 
 function logEntryHTML(e, st) {
@@ -390,7 +431,8 @@ function logEntryHTML(e, st) {
   if (e.bid) extra += ' ' + miniBid(e.bid[0], e.bid[1]);
   if (e.claim) extra += ` <span class="mini-claim">${Number(e.claim[0])} × ${esc(e.claim[1] === 'T' ? '10' : e.claim[1])}</span>`;
   if (e.kind === 'chat') {
-    return `<li class="chat${e.pid === st.me ? ' mine' : ''}"><span class="who">${esc(e.name || '')}</span> ${esc(e.text)}</li>`;
+    const ch = e.ch ? `<span class="chl">${esc(S.mod?.channelLabel?.(e.ch) || e.ch)}</span>` : '';
+    return `<li class="chat${e.pid === st.me ? ' mine' : ''}${e.ch ? ` ch-${esc(e.ch)}` : ''}">${ch}<span class="who">${esc(e.name || '')}</span> ${esc(e.text)}</li>`;
   }
   let text = esc(e.text);
   if (e.name && e.text.startsWith(e.name)) text = `<span class="who">${esc(e.name)}</span>${esc(e.text.slice(e.name.length))}`;
@@ -598,6 +640,7 @@ function onClick(e) {
     case 'make-host': if (confirm(`Make ${nameOf(t.dataset.id)} the host?`)) send({ t: 'host', target: t.dataset.id }); break;
     case 'kick': if (confirm(`Remove ${nameOf(t.dataset.id)} from the room?`)) send({ t: 'kick', target: t.dataset.id }); break;
     case 'dismiss-over': S.dismissedOver = t.dataset.key; closeModal(); break;
+    case 'chat-ch': S.chatCh = t.dataset.ch; if (S.st) renderChatBox(S.st); $('#chat-input').focus(); break;
     case 'take-back': closeModal(); if (S.session) net.send({ t: 'resume', room: S.session.room, token: S.session.token }); break;
     case 'rejoin': {
       const code = t.dataset.code;
@@ -682,7 +725,7 @@ function bindUI() {
     const input = $('#chat-input');
     const text = input.value.trim();
     if (!text) return;
-    send({ t: 'chat', text });
+    send(S.chatCh ? { t: 'chat', text, ch: S.chatCh } : { t: 'chat', text });
     input.value = '';
   });
 

@@ -1,4 +1,4 @@
-# ♠🂡🎲🃏♥ Felt — game night with friends
+# ♠🂡🎲🃏🔪 Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
@@ -13,6 +13,9 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 - **Bridge**: the classic partnership strategy game. Bid a contract with your partner,
   then make it. Robots fill empty seats (1–4 people can play), and a built-in coach
   explains every bid, suggests calls and cards, and shows all four hands after each deal.
+- **Mafia**: the social deduction classic for 4–16 players. Secret roles (Mafia,
+  Doctor, Detective, Villagers), night kills, morning announcements and a town vote.
+  The site is the narrator, so everyone plays. **[How to play Mafia →](docs/mafia.md)**
 - **Liar's Dice**: everyone hides dice under a cup and bids on what's on the whole
   table. Call "Liar!" or "Spot on!", lose dice, last cup standing wins. Wild 1s,
   an odds helper, and a running scoreboard across games.
@@ -36,7 +39,8 @@ code and chat carry over.
   against that commitment. In Bluff, the whole deal, including the hidden leftover
   cards, is revealed and checked when the game ends. In Blackjack, every shoe's order
   is locked in before the first bet, so the dealer can't react to what you bet, and it
-  is published and checked when the shoe is retired.
+  is published and checked when the shoe is retired. In Mafia, every role is sealed
+  before night 1 and unsealed at the end, so nobody (not even the host) can swap them.
 
 ## Run it locally
 
@@ -155,6 +159,26 @@ New to bridge? Open **📖 How to play** at the table for a full guide. The shor
 **Keys:** `1`–`7` pick a level · `C`/`D`/`H`/`S`/`N` bid · `P` pass · `X` double ·
 `Enter` plays the coach's suggestion.
 
+### Mafia
+
+The full rules, strategy tips and a sample game are in **[docs/mafia.md](docs/mafia.md)**,
+written to share with friends who have never played. The short version:
+
+- Everyone gets a secret role. The **Mafia** (about 1 in 4) know each other; the **Doctor**
+  protects someone each night, the **Detective** investigates someone, and **Villagers**
+  have only their vote.
+- **Night:** everyone taps a player (Villagers pick a suspect, so nobody can tell who has a
+  power). The Mafia see each other's picks and have a private chat. **Morning:** the death
+  is announced and the dead player's role revealed. **Day:** discuss, then vote. Votes are
+  public, and most votes is out; a tie or a Skip majority means nobody is.
+- The **Town** wins when every Mafia member is gone; the **Mafia** win once they're as
+  many as everyone else. The end screen reveals every role, a night-by-night recap and
+  the Mafia's secret chat.
+- The dead become **ghosts**: they see everything and talk only in the ghost chat. Late
+  arrivals watch with public information only. Phases end early once everyone has acted.
+- Per-device options in the Players tab: a **narrator voice** that reads each phase aloud,
+  and **Hide my role** (blur your role until you hold 👁) for playing in the same room.
+
 ### Liar's Dice
 
 - Everyone starts with the same number of dice (5 by default) and rolls in secret.
@@ -226,13 +250,15 @@ games/
   poker/               hand evaluator, hand engine, PokerRoom
   blackjack/           shoe + round engine, BlackjackRoom
   bridge/              rules + scoring, robot bidding & card play, game engine, BridgeRoom
+  mafia/               Mafia rules engine, MafiaRoom (phase clock, private chat channels)
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (poker, blackjack, bridge, dice, bluff) + registry
+  js/games/            one module per game (poker, blackjack, bridge, mafia, dice, bluff) + registry
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
 tests/                 unit, fuzz, chaos and end-to-end tests
+docs/mafia.md          how to play Mafia (share it with your friends)
 ```
 
 ### Adding a game
@@ -242,7 +268,8 @@ tests/                 unit, fuzz, chaos and end-to-end tests
    `cmd_<move>` handlers, and the turn clock, away players, reveals, scoreboard and
    saving come with it (see `games/dice` and `games/bluff`, each about 100 lines). Seats
    with no player behind them are moved by the engine's `auto_move()`, which is how
-   Bridge's robots work. Games
+   Bridge's robots work. Games without turns can replace the turn clock with their own
+   (Mafia runs a phase clock and adds private chat channels on top of `MatchRoom`). Games
    played for chips subclass `ChipRoom` to get the money ledger, grants, rebuys and
    standings (poker and blackjack do). Register it in `games/__init__.py`.
 2. **Client:** create `public/js/games/<id>.js` exporting `meta` (title, blurb,
@@ -258,7 +285,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-219 tests, including:
+256 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -270,12 +297,15 @@ python3 -m unittest discover -s tests -t .
   whoever is on the clock can act, and placings are consistent. Bridge checks its scoring
   against a table of standard results, and checks that the robots finish every game
   legally and never peek: their card choice is unchanged when hidden hands are
-  reshuffled. Blackjack re-derives
+  reshuffled. Mafia plays hundreds of random games (4–16 players, people leaving
+  mid-game) and checks that every game ends with the right side winning and that no
+  live game ever has the Mafia at parity. Blackjack re-derives
   every payout from the rules (3:2, insurance, doubles, splits, surrender) and checks
   each player's chips to the exact chip.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and
   pauses at every kind of room. They assert the ledger always balances and a running
-  game is never left with nobody on the clock.
+  game is never left with nobody on the clock. In Mafia, they also check that nobody is
+  ever shown a living player's role or a private chat they shouldn't see.
 - **End-to-end tests.** They drive the real server over real sockets: no leaked cards
   or dice, stale and out-of-turn moves rejected, reconnects, game switching, and
   restart mid-round.

@@ -7,6 +7,7 @@ from games.blackjack.room import Room as BlackjackRoom
 from games.bluff.room import Room as BluffRoom
 from games.bridge.room import Room as BridgeRoom
 from games.dice.room import Room as DiceRoom
+from games.mafia.room import Room as MafiaRoom
 from games.poker.room import Room as PokerRoom
 
 GAMES = {
@@ -15,6 +16,7 @@ GAMES = {
     BluffRoom.GAME: BluffRoom,
     BlackjackRoom.GAME: BlackjackRoom,
     BridgeRoom.GAME: BridgeRoom,
+    MafiaRoom.GAME: MafiaRoom,
 }
 
 DEFAULT_GAME = PokerRoom.GAME

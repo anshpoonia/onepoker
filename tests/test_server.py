@@ -508,5 +508,49 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
 
 
+    async def test_mafia_night_over_the_wire_without_leaks(self):
+        host = await self.client()
+        await host.send(t="create", game="mafia", name="Host", settings={"night_seconds": 15})
+        await host.wait(lambda c: c.joined and c.state)
+        everyone = [host]
+        for i in range(5):
+            c = await self.client()
+            await c.send(t="join", room=host.joined["room"], name=f"Guest{i}")
+            await c.wait(lambda c: c.joined and c.state)
+            everyone.append(c)
+        await host.wait(lambda c: len(c.state["players"]) == 6)
+        await host.send(t="start")
+        for c in everyone:
+            await c.wait(lambda cc: (cc.state.get("legal") or {}).get("kind") == "ready")
+            await c.send(t="ready", value=True, round=c.state["legal"]["round"])
+        for c in everyone:
+            await c.wait(lambda cc: (cc.state.get("legal") or {}).get("kind") == "act")
+        mafia = [c for c in everyone if c.state["match"]["me"]["role"] == "mafia"]
+        self.assertEqual(len(mafia), 1)
+        await mafia[0].send(t="chat", text="nobody suspects a thing")
+        await mafia[0].wait(lambda cc: any(e.get("ch") == "mafia" for e in cc.state["log"]))
+        for c in everyone:
+            legal = c.state["legal"]
+            await c.send(t="act", target=legal["targets"][0], round=legal["round"])
+        await host.wait(lambda c: c.state["match"]["phase"] == "dawn", timeout=8)
+        await asyncio.sleep(0.2)
+        for c in everyone:
+            mine = c.joined["pid"]
+            for m in c.msgs:
+                if m["t"] != "state" or not m.get("match"):
+                    continue
+                mv = m["match"]
+                me = mv.get("me") or {}
+                for row in mv["players"]:
+                    if row["role"] is None or row["id"] == mine or not row["alive"] or mv["sees_all"]:
+                        continue
+                    self.assertEqual((me.get("role"), row["role"]), ("mafia", "mafia"), "only Mafia see each other")
+                for e in m["log"]:
+                    if e.get("ch") == "mafia":
+                        self.assertTrue(me.get("role") == "mafia" or mv["sees_all"])
+                self.assertNotIn("fairness", mv)
+        self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
+
+
 if __name__ == "__main__":
     unittest.main()

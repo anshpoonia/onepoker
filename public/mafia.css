@@ -1,0 +1,274 @@
+/* =====================================================================
+   Mafia — the village square, the sky (phase / clock / news), role card,
+   votes, and the dock with your secret role
+   ===================================================================== */
+:root {
+  --mf-mafia: #ff4d5e;
+  --mf-doctor: #3ddc97;
+  --mf-detective: #5aa9ff;
+  --mf-villager: #e8c27a;
+  --mf-ghost: #b79cff;
+  --mf-ground: #141a33;
+  --mf-glow: rgba(120, 150, 255, .14);
+  --mf-ring: #9db4ff;
+}
+body[data-mf-time=night] { --mf-ground: #10162e; --mf-glow: rgba(120, 150, 255, .16); --mf-ring: #9db4ff; }
+body[data-mf-time=dawn] { --mf-ground: #2a1c2e; --mf-glow: rgba(255, 160, 120, .2); --mf-ring: #ffb48a; }
+body[data-mf-time=day] { --mf-ground: #2b2517; --mf-glow: rgba(255, 214, 130, .18); --mf-ring: var(--gold); }
+body[data-mf-time=dusk] { --mf-ground: #24182a; --mf-glow: rgba(214, 120, 200, .16); --mf-ring: #e39adf; }
+body[data-mf-time=blood] { --mf-ground: #2c1014; --mf-glow: rgba(255, 70, 90, .2); --mf-ring: var(--mf-mafia); }
+
+.gc-icon.gc-mafia { background: radial-gradient(circle at 50% 35%, #46224a, #140a1a); }
+
+.mf-wrap { position: relative; flex: 1; min-width: 0; display: grid; place-items: center; overflow: hidden; }
+.mf-square { position: relative; width: 700px; height: 420px; }
+.mf-ground {
+  position: absolute; inset: 0; border-radius: 42% / 46%;
+  background-color: var(--mf-ground);
+  background-image:
+    radial-gradient(ellipse at 50% 42%, var(--mf-glow), transparent 62%),
+    radial-gradient(rgba(255,255,255,.05) 1px, transparent 1.4px);
+  background-size: 100% 100%, 9px 9px;
+  box-shadow: 0 30px 80px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.07), inset 0 0 80px rgba(0,0,0,.55);
+  transition: background-color 1.2s ease;
+}
+body[data-mf-time=night] .mf-ground::after, body[data-mf-time=roles] .mf-ground::after {
+  content: ""; position: absolute; inset: 8%; border-radius: inherit; pointer-events: none; opacity: .5;
+  background-image: radial-gradient(1.2px 1.2px at 20% 30%, #fff, transparent), radial-gradient(1px 1px at 70% 20%, #fff, transparent),
+    radial-gradient(1.4px 1.4px at 80% 70%, #fff, transparent), radial-gradient(1px 1px at 35% 80%, #fff, transparent),
+    radial-gradient(1.1px 1.1px at 55% 55%, #fff, transparent), radial-gradient(1px 1px at 12% 62%, #fff, transparent);
+  animation: mf-twinkle 4s ease-in-out infinite alternate;
+}
+@keyframes mf-twinkle { from { opacity: .25; } to { opacity: .6; } }
+
+/* ------------------------------------------------------------ tokens */
+.mf-toks { position: absolute; inset: 40px 52px; z-index: 4; pointer-events: none; }
+.mf-square.portrait .mf-toks { inset: 44px 34px; }
+.mf-tok {
+  position: absolute; width: 88px; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 1px;
+  pointer-events: auto; transition: left .45s ease, top .45s ease, opacity .4s, filter .4s; user-select: none;
+}
+.mf-av {
+  position: relative; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
+  background: hsl(var(--h, 200) 42% 36%); color: #fff; font-weight: 800; font-size: 15px;
+  box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 2px rgba(255,255,255,.12); transition: box-shadow .2s, transform .15s;
+}
+.mf-nm { margin-top: 3px; font-size: 12.5px; font-weight: 700; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+.mf-nm .icons { font-size: 10px; }
+.mf-sub { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: rgba(255,255,255,.55); min-height: 13px; }
+.mf-sub .you { color: var(--gold); }
+.mf-mark { position: absolute; left: -6px; top: -6px; font-size: 14px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
+.mf-mark:empty { display: none; }
+.mf-tok.me .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 3px var(--gold); }
+.mf-tok.mate .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 3px var(--mf-mafia); }
+.mf-tok.offline .mf-av::after { content: ""; position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-radius: 50%; background: var(--red); border: 2px solid #0f141c; }
+.mf-tok.gone { opacity: .45; }
+.mf-tok.dead { filter: grayscale(.9); opacity: .55; }
+.mf-tok.dead .mf-av { background: #23262d; font-size: 22px; }
+.mf-tok .dead-role { color: rgba(255,255,255,.8); }
+.mf-tok .dead-role.role-mafia { color: var(--mf-mafia); }
+
+/* readiness, votes, picks */
+.mf-tok.ready .mf-av::before, .mf-tok.voted .mf-av::before {
+  content: "✓"; position: absolute; left: -5px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 11px; font-weight: 900; background: var(--green); color: #06210f; box-shadow: 0 1px 4px rgba(0,0,0,.6);
+}
+.mf-tok.voted .mf-av::before { content: "🗳"; background: #2a3546; font-size: 10px; }
+.mf-badge {
+  position: absolute; top: -10px; right: 6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: grid; place-items: center;
+  font-size: 12px; font-weight: 900; z-index: 3; animation: mf-pop .25s ease; box-shadow: 0 2px 8px rgba(0,0,0,.5);
+}
+.mf-badge.votes { background: linear-gradient(180deg, #ffd477, var(--gold2)); color: #2a1d05; }
+.mf-badge.kill { background: #3a0f16; border: 1px solid #8a2632; color: #fff; }
+.mf-badge.ghost { background: #2a2140; border: 1px solid #5b4a8a; letter-spacing: 1px; }
+.mf-tok.vote-target .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 3px rgba(244,196,90,.55); }
+.mf-tok.found-mafia .mf-nm::after { content: " 🔪"; }
+.mf-tok.found-clear .mf-nm::after { content: " ✔"; color: var(--green); }
+
+/* picking someone */
+.mf-tok.can { cursor: pointer; }
+.mf-tok.can .mf-av { animation: mf-beckon 1.6s ease-in-out infinite; }
+.mf-tok.can:hover .mf-av { transform: translateY(-2px) scale(1.06); }
+.mf-tok.can[data-power=kill] { --pick: var(--mf-mafia); }
+.mf-tok.can[data-power=protect] { --pick: var(--mf-doctor); }
+.mf-tok.can[data-power=check] { --pick: var(--mf-detective); }
+.mf-tok.can[data-power=suspect] { --pick: #c9d3df; }
+.mf-tok.can[data-power=vote] { --pick: var(--gold); }
+@keyframes mf-beckon { 0%, 100% { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 2px var(--pick, #fff); } 50% { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 5px color-mix(in srgb, var(--pick, #fff) 45%, transparent); } }
+.mf-tok.picked .mf-av { animation: none; box-shadow: 0 0 0 4px var(--pick, var(--gold)), 0 0 24px var(--pick, var(--gold)); transform: scale(1.08); }
+.mf-tok.picked .mf-nm { color: var(--pick, var(--gold)); }
+
+/* chat bubbles */
+.mf-bubble {
+  position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); z-index: 9; width: max-content; max-width: 170px;
+  padding: 5px 9px; border-radius: 12px; background: #f4f1e8; color: #1b1f27; font-size: 12px; font-weight: 600; line-height: 1.3;
+  box-shadow: 0 6px 16px rgba(0,0,0,.45); animation: mf-rise .2s ease; pointer-events: none; text-align: left;
+}
+.mf-bubble::after { content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: #f4f1e8; }
+.mf-bubble.ch-mafia { background: #4a1219; color: #ffe1e4; }
+.mf-bubble.ch-mafia::after { border-top-color: #4a1219; }
+.mf-bubble.ch-dead { background: #2e2450; color: #e8deff; }
+.mf-bubble.ch-dead::after { border-top-color: #2e2450; }
+.mf-tok[data-vy=top] .mf-bubble { bottom: auto; top: calc(100% + 4px); }
+.mf-tok[data-vy=top] .mf-bubble::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: #f4f1e8; }
+.mf-tok[data-vy=top] .mf-bubble.ch-mafia::after { border-bottom-color: #4a1219; }
+.mf-tok[data-vy=top] .mf-bubble.ch-dead::after { border-bottom-color: #2e2450; }
+.mf-tok[data-hx=left] .mf-bubble { left: 4px; transform: none; animation-name: mf-rise-side; }
+.mf-tok[data-hx=left] .mf-bubble::after { left: 22px; }
+.mf-tok[data-hx=right] .mf-bubble { left: auto; right: 4px; transform: none; animation-name: mf-rise-side; }
+.mf-tok[data-hx=right] .mf-bubble::after { left: auto; right: 16px; transform: none; }
+@keyframes mf-rise { from { opacity: 0; transform: translate(-50%, 6px); } }
+@keyframes mf-rise-side { from { opacity: 0; transform: translateY(6px); } }
+@keyframes mf-pop { from { transform: scale(.5); opacity: 0; } }
+
+/* ------------------------------------------------------------ centre: the sky */
+.mf-center {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; width: 52%; max-width: 380px;
+  display: grid; justify-items: center; gap: 8px; text-align: center;
+}
+.mf-square.portrait .mf-center { width: 64%; }
+.mf-sky { display: grid; justify-items: center; gap: 5px; width: 100%; }
+.mf-orb { position: relative; width: 84px; height: 84px; display: grid; place-items: center; }
+.mf-orb svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.mf-orb circle { fill: none; stroke-width: 4; }
+.mf-orb .trk { stroke: rgba(255,255,255,.08); }
+.mf-orb .arc { stroke: var(--mf-ring); stroke-linecap: round; transition: stroke-dashoffset .25s linear, stroke .6s; }
+.mf-orb .glyph { font-size: 38px; filter: drop-shadow(0 0 18px var(--mf-ring)); animation: mf-float 4s ease-in-out infinite; }
+@keyframes mf-float { 50% { transform: translateY(-3px); } }
+.mf-ttl { font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--mf-ring); }
+.mf-clock { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; min-height: 28px; color: #fff; }
+.mf-clock.hurry { color: var(--red); animation: mf-pulse 1s ease-in-out infinite; }
+@keyframes mf-pulse { 50% { transform: scale(1.08); } }
+.mf-say { font-size: 14.5px; color: rgba(255,255,255,.85); font-style: italic; max-width: 320px; }
+.mf-say.big { font-size: 19px; font-weight: 800; font-style: normal; color: #fff; }
+.mf-n { font-size: 12.5px; color: rgba(255,255,255,.6); }
+.mf-big { font-size: 26px; font-weight: 900; letter-spacing: -.01em; color: var(--gold); text-shadow: 0 4px 24px rgba(244,196,90,.35); }
+.mf-big.mafia { color: var(--mf-mafia); text-shadow: 0 4px 24px rgba(255,77,94,.4); }
+.mf-mix { font-size: 13px; color: rgba(255,255,255,.75); max-width: 320px; }
+.mf-guide { font-size: 12.5px; color: var(--mf-ring); text-decoration: none; border-bottom: 1px dashed currentColor; }
+.mf-mini {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
+  background: hsl(var(--h, 200) 42% 36%); color: #fff; font-size: 9.5px; font-weight: 800; box-shadow: 0 0 0 1.5px rgba(0,0,0,.4);
+}
+
+/* role card */
+.mf-card {
+  --rc: var(--mf-villager); width: min(300px, 100%); padding: 16px 16px 14px; border-radius: 18px; display: grid; gap: 6px; justify-items: center;
+  background: linear-gradient(170deg, color-mix(in srgb, var(--rc) 22%, #151a24), #10141c 70%);
+  border: 1px solid color-mix(in srgb, var(--rc) 55%, transparent);
+  box-shadow: 0 20px 50px rgba(0,0,0,.55), 0 0 40px color-mix(in srgb, var(--rc) 22%, transparent);
+  animation: mf-flip .7s cubic-bezier(.2,.8,.3,1) both; transform-origin: 50% 60%;
+}
+.mf-card.role-mafia { --rc: var(--mf-mafia); }
+.mf-card.role-doctor { --rc: var(--mf-doctor); }
+.mf-card.role-detective { --rc: var(--mf-detective); }
+.rc-icon { font-size: 40px; line-height: 1; }
+.rc-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .16em; color: rgba(255,255,255,.6); font-weight: 800; }
+.rc-name { font-size: 26px; font-weight: 900; color: var(--rc); line-height: 1.05; }
+.rc-blurb { font-size: 13px; color: rgba(255,255,255,.85); }
+.rc-mates { font-size: 13px; color: #ffd1d5; }
+.rc-goal { font-size: 12px; color: rgba(255,255,255,.6); border-top: 1px solid rgba(255,255,255,.08); padding-top: 6px; }
+@keyframes mf-flip { from { transform: perspective(700px) rotateY(90deg) scale(.9); opacity: 0; } }
+
+/* deaths and verdicts */
+.mf-death { display: grid; gap: 8px; justify-items: center; animation: mf-pop .35s ease; }
+.mf-death .who { display: flex; gap: 8px; align-items: center; font-size: 16px; }
+.mf-death .who .mf-mini { width: 34px; height: 34px; font-size: 12px; }
+.mf-reveal {
+  --rc: var(--mf-villager); font-size: 18px; font-weight: 900; padding: 6px 14px; border-radius: 12px; color: var(--rc);
+  background: color-mix(in srgb, var(--rc) 14%, rgba(0,0,0,.4)); border: 1px solid color-mix(in srgb, var(--rc) 50%, transparent);
+  animation: mf-flip .6s .35s cubic-bezier(.2,.8,.3,1) both;
+}
+.mf-reveal.role-mafia { --rc: var(--mf-mafia); }
+.mf-reveal.role-doctor { --rc: var(--mf-doctor); }
+.mf-reveal.role-detective { --rc: var(--mf-detective); }
+
+/* the vote tally */
+.mf-tally { display: grid; gap: 4px; width: min(320px, 100%); }
+.mf-tally.empty { color: rgba(255,255,255,.55); font-size: 13px; text-align: center; }
+.mf-tally .tr { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 10px; background: rgba(0,0,0,.28); animation: mf-pop .2s ease; }
+.mf-tally .tr.lead { background: rgba(244,196,90,.14); box-shadow: inset 0 0 0 1px rgba(244,196,90,.35); }
+.mf-tally .tr.skip { opacity: .75; }
+.mf-tally .tn { font-weight: 800; font-size: 13.5px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mf-tally .tv { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+.mf-tally .tv .mf-mini { width: 18px; height: 18px; font-size: 8px; }
+.mf-tally b { font-size: 15px; color: var(--gold); min-width: 14px; text-align: right; }
+
+/* ------------------------------------------------------------ dock */
+.mf-dock { gap: 7px; }
+.mf-top { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; min-height: 40px; }
+.mf-line { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; color: var(--muted); font-size: 14px; text-align: center; }
+.mf-line b { color: var(--text); }
+.mf-role {
+  --rc: var(--mf-villager); display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 6px; border-radius: 12px;
+  background: color-mix(in srgb, var(--rc) 12%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--rc) 45%, transparent);
+}
+.mf-role.role-mafia { --rc: var(--mf-mafia); }
+.mf-role.role-doctor { --rc: var(--mf-doctor); }
+.mf-role.role-detective { --rc: var(--mf-detective); }
+.mf-role.ghost { --rc: var(--mf-ghost); opacity: .85; }
+.mf-role .ic { font-size: 20px; line-height: 1; }
+.mf-role .rt { display: grid; line-height: 1.05; text-align: left; }
+.mf-role small { font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); font-weight: 800; }
+.mf-role b { color: var(--rc); font-size: 14.5px; }
+.mf-role .peek { display: none; border: 0; background: var(--panel3); border-radius: 8px; padding: 4px 7px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mf-info { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; color: var(--muted); text-align: center; }
+.mf-info b { color: var(--text); }
+.mf-info .notes { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.mf-info .chk { padding: 2px 8px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); }
+.mf-info .chk.bad { border-color: #8a2632; background: #2a1219; }
+.mf-info .chk.bad b { color: #ff9aa3; }
+.mf-info .chk.good b { color: #8ee6b4; }
+
+/* hide-my-role mode: secrets blur until you hold the eye */
+body.mf-hide .mf-secret { filter: blur(8px); transition: filter .15s; }
+body.mf-hide.mf-peek .mf-secret { filter: none; }
+body.mf-hide .mf-role .peek { display: inline-block; }
+/* …and nothing gives the role away by colour either */
+body.mf-hide:not(.mf-peek) .mf-card, body.mf-hide:not(.mf-peek) .mf-role { --rc: #8d9aab; }
+body.mf-hide:not(.mf-peek) .mf-tok.can, body.mf-hide:not(.mf-peek) .mf-tok.picked { --pick: #c9d3df; }
+body.mf-hide .mf-tok.mate .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 2px rgba(255,255,255,.12); }
+body.mf-hide.mf-peek .mf-tok.mate .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 3px var(--mf-mafia); }
+
+/* log: private channels */
+.log li.chat.ch-mafia { background: #2c1117; box-shadow: inset 3px 0 0 var(--mf-mafia); }
+.log li.chat.ch-mafia .chl { color: #ff8f9a; }
+.log li.chat.ch-dead { background: #211b35; box-shadow: inset 3px 0 0 var(--mf-ghost); }
+.log li.chat.ch-dead .chl { color: var(--mf-ghost); }
+.log li.death { color: #ffb3b9; font-weight: 600; }
+.chch.ch-mafia.on { border-color: var(--mf-mafia); background: #2c1117; }
+
+/* over modal */
+.mf-rb { --rc: var(--mf-villager); font-size: 12.5px; font-weight: 800; color: var(--rc); white-space: nowrap; }
+.mf-rb.role-mafia { --rc: var(--mf-mafia); }
+.mf-rb.role-doctor { --rc: var(--mf-doctor); }
+.mf-rb.role-detective { --rc: var(--mf-detective); }
+.mf-roles td:nth-child(2), .mf-roles th:nth-child(2) { text-align: left; }
+.mf-roles td:last-child { color: var(--muted); font-size: 13px; }
+.mf-roles tr.first td:first-child { color: var(--gold); }
+.mf-h3 { margin: 4px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.mf-story { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; font-size: 13.5px; }
+.mf-story li { display: grid; grid-template-columns: 74px 1fr; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--panel2); line-height: 1.45; }
+.mf-story .when { font-weight: 800; font-size: 12px; color: var(--muted); }
+.mf-foot { text-align: center; margin: 0 0 14px; }
+
+/* ------------------------------------------------------------ small screens */
+.mf-square.crowded .mf-tok, .mf-square.small .mf-tok { width: 70px; }
+.mf-square.crowded .mf-av, .mf-square.small .mf-av { width: 40px; height: 40px; font-size: 13px; }
+.mf-square.crowded .mf-nm, .mf-square.small .mf-nm { font-size: 11.5px; }
+.mf-square.small .mf-orb { width: 66px; height: 66px; }
+.mf-square.small .mf-orb .glyph { font-size: 30px; }
+.mf-square.small .mf-clock { font-size: 24px; }
+.mf-square.small .mf-say { font-size: 13px; }
+.mf-square.small .mf-card { padding: 12px; gap: 4px; }
+.mf-square.small .rc-name { font-size: 21px; }
+.mf-square.small .rc-blurb { font-size: 12px; }
+.mf-square.small .rc-icon { font-size: 32px; }
+.mf-square.small.crowded .mf-tok { width: 62px; }
+.mf-square.small.crowded .mf-av { width: 36px; height: 36px; }
+@media (max-width: 720px) {
+  .mf-top { min-height: 36px; gap: 8px; }
+  .mf-line { font-size: 13px; }
+  .mf-role { padding: 3px 7px 3px 5px; }
+  .mf-role .ic { font-size: 17px; }
+}
