@@ -1,25 +1,24 @@
 """A Mafia village: the server is the narrator.
 
-``MatchRoom`` supplies the scoreboard, starting / ending / pausing games, the
-seating of late joiners as spectators and persistence. Mafia has no turn
-order, so this class replaces the turn clock with a *phase* clock: every
+``PhaseRoom`` supplies the scoreboard, starting / ending / pausing games, the
+seating of late joiners as spectators, persistence and the phase clock (every
 phase runs for a set time and ends early once everyone who is here has done
-their part. It also adds the three chat channels:
+their part). This class adds the roles and the three chat channels:
 
   town   the normal room chat — living players, daytime only
   mafia  a private channel for the Mafia, open day and night
   dead   the ghosts' channel; the dead see everything, so they talk among themselves
 
-Private messages share the room log's id counter, so each viewer's log is the
-public log with the whispers they are allowed to read merged in. When the game
-ends every whisper becomes visible: everyone gets to read what the Mafia said.
+Private messages are PhaseRoom whispers. When the game ends every whisper
+becomes visible: everyone gets to read what the Mafia said.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from felt.match_room import MatchPlayer, MatchRoom
-from felt.room import CHAT_INTERVAL, LOG_SENT, GameError, clean_text
+from felt.match_room import MatchPlayer
+from felt.phase_room import PRESENCE_GRACE, PhaseRoom
+from felt.room import CHAT_INTERVAL, GameError, clean_text
 
 from .engine import Game, MafiaError, auto_mafia, setup_problem
 
@@ -27,8 +26,6 @@ ROLES_SECONDS = 25.0  # time to read your role card (ends when everyone taps "Go
 DAWN_SECONDS = 8.0  # the morning announcement
 VERDICT_SECONDS = 8.0  # the vote result and role reveal
 QUICK = {"roles": 1.0, "night": 2.5, "day": 1.0, "vote": 5.0}  # once everyone's done: short grace to change your mind
-PRESENCE_GRACE = 30.0  # a disconnected player still holds a phase open for this long
-WHISPER_LIMIT = 400
 
 DEFAULT_SETTINGS = {
     "mafia": 0,  # 0 = pick for the table size
@@ -55,7 +52,7 @@ class Player(MatchPlayer):
     mafia_wins: int = 0
 
 
-class Room(MatchRoom):
+class Room(PhaseRoom):
     GAME = "mafia"
     TITLE = "Mafia"
     MAX_PLAYERS = 16
@@ -66,20 +63,9 @@ class Room(MatchRoom):
     Engine = Game
     ENGINE_ERRORS = (MafiaError,)
     LEFT_TEXT = "{name} left the village"
-
-    @classmethod
-    def validate_settings(cls, settings: dict) -> None:
-        pass
+    QUICK = QUICK
 
     # ------------------------------------------------------------ state
-
-    def setup(self) -> None:
-        super().setup()
-        self.whispers: list[dict] = []
-        self._phase_key = None
-        self._phase_base: float | None = None
-        self._quick_at: float | None = None
-        self._frozen_left: float | None = None
 
     def phase_seconds(self, phase: str) -> float:
         s = self.settings
@@ -180,116 +166,22 @@ class Room(MatchRoom):
             self._log("Timers: " + ", ".join(f"{label[k]} {new[k]}s" for k in timers)
                       + (" (from the next phase)" if self.live else ""), kind="system")
 
-    # ------------------------------------------------------------ the phase clock
-
-    def present_ids(self, now: float) -> set:
-        """Players who count when deciding whether everyone has acted."""
-        out = set()
-        for p in self.players.values():
-            if p.connected or (p.disconnected_at is not None and now - p.disconnected_at < PRESENCE_GRACE):
-                out.add(p.id)
-        return out
-
-    def _sync_timers(self) -> None:
-        m = self.match
-        if not self.live:
-            for name in ("turn", "presence"):
-                self._clear_timer(name)
-            self.turn_deadline = None
-            self.turn_started = None
-            return
-        now = self.clock()
-        if m.round != self._phase_key:
-            self._phase_key = m.round
-            self.turn_started = now
-            self._phase_base = now + self.phase_seconds(m.phase)
-            self._quick_at = None
-            self._frozen_left = None
-        if self.paused:
-            if self._frozen_left is None:
-                ref = self.turn_deadline or self._phase_base or now
-                self._frozen_left = max(3.0, ref - now)
-            self._clear_timer("turn")
-            self._clear_timer("presence")
-            self.turn_deadline = None
-            return
-        if self._frozen_left is not None:
-            self._phase_base = now + self._frozen_left
-            self.turn_started = now - (self.phase_seconds(m.phase) - self._frozen_left)
-            self._frozen_left = None
-            self._quick_at = None
-        present = self.present_ids(now)
-        if m.all_in(present):
-            if self._quick_at is None:
-                self._quick_at = now + QUICK.get(m.phase, 2.0)
-        else:
-            self._quick_at = None
-        deadline = self._phase_base if self._quick_at is None else min(self._phase_base, self._quick_at)
-        if self._restore_grace and deadline < self._restore_grace:
-            deadline = self._restore_grace  # everyone gets time to reconnect after a restart
-        self.turn_deadline = deadline
-        self._set_timer("turn", deadline - now, self._on_phase_timeout)
-        # When a disconnected player's grace runs out they stop holding the phase open: look again then.
-        expiries = [p.disconnected_at + PRESENCE_GRACE for p in self.players.values()
-                    if not p.connected and p.disconnected_at is not None and m.is_alive(p.id)
-                    and p.disconnected_at + PRESENCE_GRACE > now]
-        nxt = min(expiries, default=None)
-        if nxt is not None and nxt < deadline:
-            self._set_timer("presence", nxt - now + 0.05, self._presence_check)
-        else:
-            self._clear_timer("presence")
-
-    def _presence_check(self) -> None:
-        if self.live:
-            self._sync_timers()
-            self._changed()
-
-    def _on_phase_timeout(self) -> None:
-        m = self.match
-        if not self.live or self.paused:
-            return
-        if self.turn_deadline is None or self.clock() < self.turn_deadline - 0.05:
-            self._sync_timers()
-            return
-        m.resolve(self.rng)
-        self._after_change()
-        self._changed()
-
-    def _finish(self) -> None:
-        self._clear_timer("presence")
-        super()._finish()
-
     # ------------------------------------------------------------ moves
-
-    def _mafia_move(self, pid, msg, fn) -> None:
-        self._player(pid)
-        m = self.match
-        if not self.live:
-            raise GameError("The game isn't running", "stale")
-        rnd = msg.get("round")
-        if rnd is not None and rnd != m.round:
-            raise GameError("That moment has passed — take another look", "stale")
-        try:
-            fn(m)
-        except MafiaError as e:
-            raise GameError(str(e)) from None
-        self._after_change()
-        self._changed()
 
     def cmd_act(self, pid, msg):
         target = msg.get("target")
         if not isinstance(target, str):
             raise GameError("Pick a player")
-        self._mafia_move(pid, msg, lambda m: m.act(pid, target))
+        self.phase_move(pid, msg, lambda m: m.act(pid, target))
 
     def cmd_vote(self, pid, msg):
         target = msg.get("target")
         if not isinstance(target, str):
             raise GameError("Pick a player, or skip")
-        self._mafia_move(pid, msg, lambda m: m.vote(pid, target))
+        self.phase_move(pid, msg, lambda m: m.vote(pid, target))
 
     def cmd_ready(self, pid, msg):
-        self._mafia_move(pid, msg, lambda m: m.set_ready(pid, bool(msg.get("value", True))))
+        self.phase_move(pid, msg, lambda m: m.set_ready(pid, bool(msg.get("value", True))))
 
     # ------------------------------------------------------------ chat channels
 
@@ -321,6 +213,9 @@ class Room(MatchRoom):
             return {"mafia", "dead"}
         return {"mafia"} if m.roles[pid] == "mafia" else set()
 
+    def can_read(self, pid, entry) -> bool:
+        return entry.get("ch") in self.visible_channels(pid)
+
     def cmd_chat(self, pid, msg):
         p = self._player(pid)
         if not self.live:
@@ -341,11 +236,7 @@ class Room(MatchRoom):
         if ch == "town":
             self._log(text, kind="chat", pid=pid)
         else:
-            self.log_seq += 1
-            self.whispers.append({"id": self.log_seq, "ts": int(now * 1000), "kind": "chat", "ch": ch,
-                                  "text": text, "pid": pid, "name": p.name})
-            if len(self.whispers) > WHISPER_LIMIT:
-                del self.whispers[: len(self.whispers) - WHISPER_LIMIT]
+            self.whisper(pid, text, ch=ch)
         self._changed()
 
     def react(self, pid, emoji) -> None:
@@ -365,25 +256,4 @@ class Room(MatchRoom):
 
     def game_view(self, pid, view: dict) -> None:
         super().game_view(pid, view)
-        m = self.match
-        if m is not None and view.get("match") is not None:
-            view["match"]["phase_seconds"] = self.phase_seconds(m.phase)
-            view["match"]["quick"] = self._quick_at is not None and self.live
-        vis = self.visible_channels(pid)
-        if vis and self.whispers:
-            mine = [w for w in self.whispers if w["ch"] in vis][-LOG_SENT:]
-            if mine:
-                view["log"] = sorted(view["log"] + mine, key=lambda e: e["id"])
         view["chat"] = self.chat_channels(pid)
-
-    # ------------------------------------------------------------ persistence
-
-    def dump(self) -> dict:
-        out = super().dump()
-        out["whispers"] = self.whispers
-        return out
-
-    def load(self, data: dict) -> None:
-        super().load(data)
-        self.whispers = data.get("whispers", [])
-

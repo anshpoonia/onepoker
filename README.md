@@ -1,4 +1,4 @@
-# ♠🂡🎲🃏🔪 Felt — game night with friends
+# ♠🂡🎲🃏🔪✏️ Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
@@ -16,6 +16,9 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 - **Mafia**: the social deduction classic for 4–16 players. Secret roles (Mafia,
   Doctor, Detective, Villagers), night kills, morning announcements and a town vote.
   The site is the narrator, so everyone plays. **[How to play Mafia →](docs/mafia.md)**
+- **Inkling**: one person draws a secret word, everyone races to guess it. Live drawing
+  with brush, fill bucket, eraser and undo; faster guesses score more; hard words are
+  worth more; add your own inside-joke words. **[How to play Inkling →](docs/inkling.md)**
 - **Liar's Dice**: everyone hides dice under a cup and bids on what's on the whole
   table. Call "Liar!" or "Spot on!", lose dice, last cup standing wins. Wild 1s,
   an odds helper, and a running scoreboard across games.
@@ -179,6 +182,21 @@ written to share with friends who have never played. The short version:
 - Per-device options in the Players tab: a **narrator voice** that reads each phase aloud,
   and **Hide my role** (blur your role until you hold 👁) for playing in the same room.
 
+### Inkling
+
+Full guide: **[docs/inkling.md](docs/inkling.md)**.
+
+- Each turn one player picks a word (Easy ×1, Medium ×1.25, Hard ×1.5, or one of the
+  room's own words) and draws it; nobody else knows it.
+- Guesses go in the chat. Wrong guesses are public, near misses get a private "close!",
+  and right answers are never shown: you score and then chat with the others who got it.
+- Faster guesses score more, and the artist scores for everyone who gets it. Hint letters
+  appear as time runs out. Everyone draws once per round.
+- The host can add **your own words** (comma separated) or play with only those.
+- At the end, a **gallery** shows every drawing from the game, ready to save.
+
+**Keys (while drawing):** `B` brush · `F` fill · `E` eraser · `Z` undo · `1`–`5` or `[` `]` size.
+
 ### Liar's Dice
 
 - Everyone starts with the same number of dice (5 by default) and rolls in secret.
@@ -241,6 +259,7 @@ felt/                  the shared platform, game-agnostic
   app.py               HTTP + WebSocket server, rooms, persistence, game switching
   room.py              BaseRoom: seats, host, presence, chat, timers, log, saving
   match_room.py        MatchRoom: turn clock, away players, reveals, scoreboard
+  phase_room.py        PhaseRoom: phase clock for games where everyone acts at once, whispers
   chip_room.py         ChipRoom: chip ledger, grants, rebuys, cash-outs, standings
   cards.py             decks and CSPRNG shuffles
   fairness.py          salted SHA-256 commitments for cards and dice
@@ -250,15 +269,16 @@ games/
   poker/               hand evaluator, hand engine, PokerRoom
   blackjack/           shoe + round engine, BlackjackRoom
   bridge/              rules + scoring, robot bidding & card play, game engine, BridgeRoom
-  mafia/               Mafia rules engine, MafiaRoom (phase clock, private chat channels)
+  mafia/               Mafia rules engine, MafiaRoom (roles, private chat channels)
+  inkling/             word bank, drawing/guessing engine, InklingRoom (ink stream, hints)
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (poker, blackjack, bridge, mafia, dice, bluff) + registry
+  js/games/            one module per game (poker, blackjack, bridge, mafia, inkling, dice, bluff) + registry
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
 tests/                 unit, fuzz, chaos and end-to-end tests
-docs/mafia.md          how to play Mafia (share it with your friends)
+docs/                  how-to-play guides to share with friends (Mafia, Inkling)
 ```
 
 ### Adding a game
@@ -268,8 +288,10 @@ docs/mafia.md          how to play Mafia (share it with your friends)
    `cmd_<move>` handlers, and the turn clock, away players, reveals, scoreboard and
    saving come with it (see `games/dice` and `games/bluff`, each about 100 lines). Seats
    with no player behind them are moved by the engine's `auto_move()`, which is how
-   Bridge's robots work. Games without turns can replace the turn clock with their own
-   (Mafia runs a phase clock and adds private chat channels on top of `MatchRoom`). Games
+   Bridge's robots work. Games where everyone acts at once subclass `PhaseRoom` instead:
+   timed phases that end early once everyone is done, plus private "whisper" log entries
+   (Mafia and Inkling). Live data that shouldn't be in every snapshot (Inkling's
+   drawing) goes out as room events, which can target specific players. Games
    played for chips subclass `ChipRoom` to get the money ledger, grants, rebuys and
    standings (poker and blackjack do). Register it in `games/__init__.py`.
 2. **Client:** create `public/js/games/<id>.js` exporting `meta` (title, blurb,
@@ -285,7 +307,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-256 tests, including:
+290 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -299,7 +321,9 @@ python3 -m unittest discover -s tests -t .
   legally and never peek: their card choice is unchanged when hidden hands are
   reshuffled. Mafia plays hundreds of random games (4–16 players, people leaving
   mid-game) and checks that every game ends with the right side winning and that no
-  live game ever has the Mafia at parity. Blackjack re-derives
+  live game ever has the Mafia at parity. Inkling plays random games with people
+  joining and leaving mid-turn and checks the word never reaches anyone who hasn't
+  guessed it. Blackjack re-derives
   every payout from the rules (3:2, insurance, doubles, splits, surrender) and checks
   each player's chips to the exact chip.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and

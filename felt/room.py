@@ -85,18 +85,24 @@ def as_int(value, label="Amount") -> int:
 def clean_settings(raw, base: dict, schema: dict) -> dict:
     """Validate ``raw`` against ``schema`` and merge it over ``base``.
 
-    ``schema`` maps a key to ``(lo, hi, label)`` for whole numbers or to
-    ``bool`` for switches. Unknown keys are ignored; missing keys keep ``base``.
+    ``schema`` maps a key to ``(lo, hi, label)`` for whole numbers, to
+    ``bool`` for switches, or to ``("text", max_length)`` for free text.
+    Unknown keys are ignored; missing keys keep ``base``.
     """
     if not isinstance(raw, dict):
         raise GameError("Settings must be an object")
     out = dict(base)
     for key, spec in schema.items():
-        if key not in raw or raw[key] is None or raw[key] == "":
+        if key not in raw or raw[key] is None or (raw[key] == "" and not (isinstance(spec, tuple) and spec[0] == "text")):
             continue
         v = raw[key]
         if spec is bool:
             out[key] = bool(v)
+            continue
+        if spec[0] == "text":
+            if not isinstance(v, str):
+                raise GameError("That setting must be text")
+            out[key] = clean_text(v, spec[1])
             continue
         lo, hi, label = spec
         if isinstance(v, str) and v.strip().lstrip("-").isdigit():

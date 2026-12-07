@@ -292,8 +292,13 @@ class App:
                 conn.send({"t": "kicked"})
                 conn.room = conn.pid = None
             return
-        for conn in conns.values():
-            conn.send({"t": "event", **event})
+        to = event.pop("to", None)  # only these players (e.g. a private sync)
+        skip = event.pop("skip", None)  # everyone but this player (e.g. the one who drew it)
+        msg = {"t": "event", **event}
+        for pid, conn in list(conns.items()):
+            if (to is not None and pid not in to) or pid == skip:
+                continue
+            conn.send(msg)
 
     def _bind(self, conn: Conn, room: BaseRoom, pid: str) -> None:
         self._unbind(conn)

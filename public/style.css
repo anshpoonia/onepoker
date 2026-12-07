@@ -80,11 +80,13 @@ button, input, select { font: inherit; color: inherit; }
 }
 .field { display: grid; gap: 5px; margin-bottom: 12px; }
 .field > span { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; text-transform: uppercase; }
-.field input, .field select {
+.field input, .field select, .field textarea {
   width: 100%; background: var(--bg2); border: 1px solid var(--line2); border-radius: 10px; padding: 10px 12px;
   outline: none; transition: border-color .15s, box-shadow .15s;
 }
-.field input:focus, .field select:focus { border-color: var(--gold2); box-shadow: 0 0 0 3px rgba(244,196,90,.15); }
+.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--gold2); box-shadow: 0 0 0 3px rgba(244,196,90,.15); }
+.field textarea { resize: vertical; min-height: 64px; font: inherit; line-height: 1.4; }
+.field-help { color: var(--dim); font-size: 12px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--muted); cursor: pointer; margin: 4px 0 12px; }
 .check input { margin-top: 3px; accent-color: var(--gold2); width: 16px; height: 16px; }
@@ -440,8 +442,8 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 1099px) {
-  .drawer { position: fixed; right: 0; top: 0; bottom: 0; width: min(380px, 92vw); transform: translateX(105%); transition: transform .25s ease; box-shadow: -20px 0 60px rgba(0,0,0,.5); padding-top: env(safe-area-inset-top); }
-  .drawer.open { transform: none; }
+  .drawer { position: fixed; right: 0; top: 0; bottom: 0; width: min(380px, 92vw); transform: translateX(105%); transition: transform .25s ease, box-shadow .25s ease; padding-top: env(safe-area-inset-top); }
+  .drawer.open { transform: none; box-shadow: -20px 0 60px rgba(0,0,0,.5); }
   .drawer-close { display: inline-grid; }
 }
 @media (min-width: 1100px) {

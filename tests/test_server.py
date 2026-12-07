@@ -2,6 +2,7 @@
 import asyncio
 import json
 import random
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -549,6 +550,46 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                     if e.get("ch") == "mafia":
                         self.assertTrue(me.get("role") == "mafia" or mv["sees_all"])
                 self.assertNotIn("fairness", mv)
+        self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
+
+
+    async def test_inkling_over_the_wire(self):
+        host = await self.client()
+        await host.send(t="create", game="inkling", name="Host", settings={"draw_seconds": 60})
+        await host.wait(lambda c: c.joined and c.state)
+        everyone = [host]
+        for i in range(2):
+            c = await self.client()
+            await c.send(t="join", room=host.joined["room"], name=f"Guest{i}")
+            await c.wait(lambda c: c.joined and c.state)
+            everyone.append(c)
+        await host.wait(lambda c: len(c.state["players"]) == 3)
+        await host.send(t="start")
+        await host.wait(lambda c: (c.state.get("legal") or {}).get("kind") == "pick")
+        legal = host.state["legal"]
+        word = legal["options"][0]["word"]
+        await host.send(t="pick", index=0, round=legal["round"])
+        await host.wait(lambda c: (c.state.get("legal") or {}).get("kind") == "draw")
+        turn = host.state["legal"]["turn"]
+        await host.send(t="draw", turn=turn, ops=[[0, 1, 2, 100, 100, 120, 130]])
+        await host.send(t="draw", turn=turn, ops=[[1, 140, 150]])
+        a, b = everyone[1], everyone[2]
+        for c in (a, b):
+            await c.wait(lambda cc: sum(1 for m in cc.msgs if m["t"] == "event" and m.get("type") == "ink") == 2)
+        self.assertFalse(any(m.get("type") == "ink" for m in host.msgs), "the artist doesn't get an echo")
+        await b.send(t="sketch")
+        await b.wait(lambda cc: any(m.get("type") == "sketch" for m in cc.msgs))
+        self.assertEqual(next(m for m in b.msgs if m.get("type") == "sketch")["ops"],
+                         [[0, 1, 2, 100, 100, 120, 130], [1, 140, 150]])
+        await asyncio.sleep(0.1)
+        self.assertFalse(any(m.get("type") == "sketch" for m in a.msgs), "syncs go only to who asked")
+        await a.send(t="chat", text=word)
+        await a.wait(lambda cc: cc.state["match"]["word"] == word)
+        await b.wait(lambda cc: cc.state["match"]["solved"] == 1)
+        # b hasn't solved it: nothing b received may contain the word
+        pattern = re.compile(rf"\b{re.escape(word.lower())}\b")
+        for m in b.msgs:
+            self.assertIsNone(pattern.search(json.dumps(m).lower()), word)
         self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
 
 
