@@ -10,6 +10,7 @@ from tests.fakes import FakeClock
 
 def make_room(n=3, **settings):
     clock = FakeClock()
+    settings.setdefault("auto_deal", True)  # most tests drive many hands; ReadyToDeal covers the default
     s = clean_settings(settings, DEFAULT_SETTINGS)
     r = Room("TEST", s, clock=clock, scheduler=clock, rng=random.Random(5))
     players = [r.join(f"P{i}") for i in range(n)]
@@ -344,6 +345,120 @@ class RoomFuzz(unittest.TestCase):
             if r.status == "playing" and r.host_id:
                 r.end_game(r.host_id)
                 ledger_balanced(self, r)
+
+
+class ReadyToDeal(unittest.TestCase):
+    """By default the table waits after each hand until everyone taps Ready."""
+
+    def finish_hand(self, r):
+        while r.hand_active:
+            r.act(actor_id(r), "fold")
+
+    def manual(self, n=3):
+        r, clock, ps = make_room(n, auto_deal=False)
+        r.start(ps[0].id)
+        self.finish_hand(r)
+        clock.advance(room_mod.SHOWDOWN_DELAY + 1)
+        return r, clock, ps
+
+    def test_waits_for_everyone(self):
+        r, clock, ps = self.manual()
+        first = r.hand.number
+        clock.advance(600)
+        self.assertEqual(r.hand.number, first, "no new hand by itself")
+        v = r.view_for(ps[0].id)["room"]
+        self.assertTrue(v["deal_wait"])
+        self.assertEqual(sorted(v["ready_needed"]), sorted(p.id for p in ps))
+        self.assertIsNone(v["waiting"])
+        r.dispatch(ps[0].id, "ready", {"value": True})
+        r.dispatch(ps[1].id, "ready", {"value": True})
+        r.dispatch(ps[1].id, "ready", {"value": False})
+        r.dispatch(ps[1].id, "ready", {})
+        clock.advance(5)
+        self.assertEqual(r.hand.number, first)
+        r.dispatch(ps[2].id, "ready", {"value": True})
+        clock.advance(room_mod.READY_DEAL_DELAY + 0.1)
+        self.assertEqual(r.hand.number, first + 1)
+        self.assertEqual(r.ready, set())
+        self.assertFalse(r.deal_wait)
+        with self.assertRaises(GameError):
+            r.dispatch(ps[0].id, "ready", {"value": True})
+
+    def test_ready_early_deals_when_the_result_has_been_shown(self):
+        r, clock, ps = make_room(3, auto_deal=False)
+        r.start(ps[0].id)
+        self.finish_hand(r)
+        for p in ps:
+            r.dispatch(p.id, "ready", {"value": True})
+        clock.advance(room_mod.SHOWDOWN_DELAY + 1)
+        self.assertTrue(r.hand_active)
+
+    def test_host_deals_now(self):
+        r, clock, ps = self.manual()
+        first = r.hand.number
+        with self.assertRaises(GameError):
+            r.dispatch(ps[1].id, "deal", {})
+        r.dispatch(ps[0].id, "deal", {})
+        clock.advance(0.5)
+        self.assertEqual(r.hand.number, first + 1)
+        with self.assertRaises(GameError):
+            r.dispatch(ps[0].id, "deal", {})
+
+    def test_absent_and_departed_players_dont_hold_it_up(self):
+        r, clock, ps = self.manual(4)
+        first = r.hand.number
+        r.dispatch(ps[0].id, "ready", {"value": True})
+        r.dispatch(ps[1].id, "ready", {"value": True})
+        r.leave(ps[3].id)
+        clock.advance(2)
+        self.assertEqual(r.hand.number, first)
+        r.disconnect(ps[2].id)
+        clock.advance(room_mod.READY_DEAL_DELAY + 0.1)
+        self.assertEqual(r.hand.number, first + 1)
+
+    def test_sitting_out_and_switching_to_auto(self):
+        r, clock, ps = self.manual()
+        first = r.hand.number
+        r.dispatch(ps[0].id, "ready", {"value": True})
+        r.dispatch(ps[1].id, "ready", {"value": True})
+        r.dispatch(ps[2].id, "sitout", {"value": True})
+        clock.advance(1)
+        self.assertEqual(r.hand.number, first + 1)
+        self.finish_hand(r)
+        clock.advance(room_mod.SHOWDOWN_DELAY + 1)
+        self.assertTrue(r.deal_wait)
+        r.update_settings(ps[0].id, {"auto_deal": True})
+        clock.advance(2)
+        self.assertTrue(r.hand_active)
+        self.finish_hand(r)
+        clock.advance(room_mod.SHOWDOWN_DELAY + 1)
+        self.assertTrue(r.hand_active, "auto-deal keeps going on its own")
+
+    def test_paused_table_doesnt_deal(self):
+        r, clock, ps = self.manual()
+        first = r.hand.number
+        r.set_paused(ps[0].id, True)
+        for p in ps:
+            r.dispatch(p.id, "ready", {"value": True})
+        clock.advance(10)
+        self.assertEqual(r.hand.number, first)
+        r.set_paused(ps[0].id, False)
+        clock.advance(3)
+        self.assertEqual(r.hand.number, first + 1)
+
+    def test_folded_players_still_see_their_hand(self):
+        r, clock, ps = make_room(3, auto_deal=False)
+        r.start(ps[0].id)
+        folder = actor_id(r)
+        r.act(folder, "fold")
+        v = r.view_for(folder)
+        me = next(x for x in v["hand"]["players"] if x["id"] == folder)
+        self.assertTrue(me["folded"])
+        self.assertEqual(len(me["cards"]), 2)
+        self.assertTrue(v["my_hand"])
+        other = next(x for x in r.view_for(next(p.id for p in ps if p.id != folder))["hand"]["players"]
+                     if x["id"] == folder)
+        self.assertIsNone(other["cards"], "others still can't see a folded hand")
 
 
 if __name__ == "__main__":

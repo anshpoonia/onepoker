@@ -593,5 +593,30 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
 
 
+    async def test_getaway_choices_stay_secret_over_the_wire(self):
+        host = await self.client()
+        await host.send(t="create", game="getaway", name="Host", settings={"choose_seconds": 30})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        await host.wait(lambda c: len(c.state["players"]) == 2)
+        await host.send(t="start")
+        await host.wait(lambda c: (c.state.get("legal") or {}).get("kind") == "choose")
+        rnd = host.state["legal"]["round"]
+        await host.send(t="pick", choice="grab", round=rnd)
+        await host.wait(lambda c: c.state["match"].get("mine") == "grab")
+        await guest.wait(lambda c: any(p["ready"] for p in c.state["match"]["players"]))
+        for m in guest.msgs:
+            if m["t"] == "state" and m.get("match") and m["match"]["phase"] == "choose":
+                self.assertNotIn("grab", json.dumps(m["match"]["players"]))
+                self.assertNotIn("mine", m["match"])
+                self.assertNotIn("alarm", m["match"])
+        await guest.send(t="pick", choice="sneak", round=rnd)
+        await guest.wait(lambda c: c.state["match"]["phase"] == "reveal", timeout=5)
+        self.assertEqual(guest.state["match"]["last"]["picks"][host.joined["pid"]], "grab")
+        self.assertTrue(all(not c.errors() for c in (host, guest)), [c.errors() for c in (host, guest)])
+
+
 if __name__ == "__main__":
     unittest.main()

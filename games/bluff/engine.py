@@ -14,6 +14,10 @@ Rules (as played in India):
     ("three sevens"). They may be lying.
   * Play goes clockwise. On your turn you can put down more cards claiming the
     same rank, pass, or call "Bluff!" on the most recent play.
+  * Pass once and you're out of the playing for the rest of that round: when
+    your turn comes back you can only call "Bluff!" or pass again. (Otherwise
+    you could pass early and sneak in late, since the last player to put
+    cards down leads the next round.)
   * Bluff called: the challenged cards are flipped. If they were all the
     claimed rank, the caller picks up the whole pile and the honest player
     leads next. If not, the liar picks up the pile and the caller leads next.
@@ -78,6 +82,7 @@ class Game:
     actions: list = field(default_factory=list)  # this round, public: {"pid", "act", "n"?, "rank"?}
     last: int | None = None  # index of whoever made the latest play
     passes: int = 0  # consecutive passes since the latest play
+    passed: list = field(default_factory=list)  # pids who passed this round: they may only call or pass now
     round: int = 0
     seq: int = 0
     reveal: dict | None = None  # the latest bluff call, while it's on display
@@ -140,6 +145,7 @@ class Game:
         self.actions = []
         self.last = None
         self.passes = 0
+        self.passed = []
         self.reveal = None
         self.lead_next = None
         self.turn = lead
@@ -209,10 +215,13 @@ class Game:
         return idx
 
     def legal(self, idx: int) -> dict:
+        passed = self.players[idx].id in self.passed
         return {
             "lead": self.rank is None,
             "rank": self.rank,
-            "max": len(self.players[idx].cards),
+            "max": 0 if passed else len(self.players[idx].cards),
+            "play": not passed,
+            "passed": passed,
             "call": self._callable() and self.last != idx,
             "pass": self.rank is not None,
             "seq": self.seq,
@@ -230,6 +239,8 @@ class Game:
             raise BluffError("Those cards don't make sense")
         if any(c not in hand for c in cards):
             raise BluffError("You don't have those cards")
+        if self.rank is not None and pid in self.passed:
+            raise BluffError("You passed this round — now you can only call bluff or pass")
         if self.rank is None:
             if rank not in PLURAL:
                 raise BluffError("Say which rank you're putting down")
@@ -262,6 +273,8 @@ class Game:
         if self.rank is None:
             raise BluffError("You're leading — put down at least one card")
         self.passes += 1
+        if pid not in self.passed:
+            self.passed.append(pid)
         self.actions.append({"pid": pid, "act": "pass"})
         self._log("passes", pid=pid, kind="pass")
         self.seq += 1
@@ -487,6 +500,7 @@ class Game:
             "turn": self.players[self.turn].id if self.turn is not None else None,
             "rank": self.rank,
             "actions": list(self.actions),
+            "passed": list(self.passed),
             "pile": self.pile_count(),
             "last": self.players[self.last].id if self.last is not None else None,
             "reveal": self.reveal,

@@ -262,6 +262,9 @@ button, input, select { font: inherit; color: inherit; }
 .seat.turn .pod { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(244,196,90,.22), 0 6px 22px rgba(244,196,90,.25); }
 .seat.folded .pod, .seat.out .pod { opacity: .5; }
 .seat.folded .seat-cards { opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .3s; }
+.pk-keep .seat.me.folded .seat-cards { opacity: .55; transform: none; filter: grayscale(.5); }
+.seat.ready .avatar::before { content: "✓"; position: absolute; left: -4px; top: -4px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 900; background: var(--green); color: #06210f; z-index: 2; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.my-hand.folded { color: var(--muted); font-weight: 600; }
 .seat.offline .avatar::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--red); border: 2px solid #0f141c; }
 .seat.winner .pod { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(244,196,90,.35), 0 0 30px rgba(244,196,90,.35); }
 .seat.me .pod { background: rgba(22,30,42,.95); }

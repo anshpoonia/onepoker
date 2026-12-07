@@ -219,6 +219,7 @@ function play() {
   const cards = myCards(st).filter((c) => D.sel.has(c));
   if (!cards.length) { ctx.toast('Tap the cards you want to put down', 'err'); return; }
   const rank = chosenRank(st);
+  if (l.play === false) { ctx.toast('You passed this round — call bluff or pass', 'err'); return; }
   if (l.lead && !rank) { ctx.toast('Pick the rank you\'re claiming', 'err'); return; }
   send('play', { cards, rank: l.lead ? rank : null });
 }
@@ -291,6 +292,7 @@ function renderSeats(st) {
     const isMe = p.id === st.me;
     el.classList.toggle('me', isMe);
     el.classList.toggle('turn', !!(live && m.phase === 'play' && m.turn === p.id));
+    el.classList.toggle('passed', !!(live && m.phase === 'play' && (m.passed || []).includes(p.id)));
     el.classList.toggle('offline', !p.connected);
     el.classList.toggle('out', !!(m && st.room.status !== 'lobby' && (!seat || !inGame(seat))));
     el.classList.toggle('winner', !!(m && m.winner === p.id && m.phase === 'over'));
@@ -453,10 +455,12 @@ function renderDock(st) {
     const dis = pending ? 'disabled' : '';
     const n = cards.filter((c) => D.sel.has(c)).length;
     const rank = chosenRank(st);
-    bits.push(l.lead ? '<span><b>Your lead</b> — pick cards, say what they are</span>' : `<span><b>Your turn</b> — more ${PLURAL[l.rank]}, pass, or call bluff</span>`);
+    const canPlay = l.play !== false;
+    if (!canPlay) bits.push('<span><b>You passed this round</b> — you can\'t add cards now, but you can still call bluff</span>');
+    else bits.push(l.lead ? '<span><b>Your lead</b> — pick cards, say what they are</span>' : `<span><b>Your turn</b> — more ${PLURAL[l.rank]}, pass, or call bluff</span>`);
     bits.push('<span class="timer-text" id="my-timer"></span>');
     const label = n ? `Play ${rank ? claim(n, rank) : `${n}…`}` : 'Select cards';
-    btns += `<button class="btn act-raise" data-g="play" ${!n || !rank || pending ? 'disabled' : ''}>${esc(label)}<kbd>↵</kbd></button>`;
+    if (canPlay) btns += `<button class="btn act-raise" data-g="play" ${!n || !rank || pending ? 'disabled' : ''}>${esc(label)}<kbd>↵</kbd></button>`;
     if (l.pass) btns += `<button class="btn act-check" data-g="pass" ${dis}>Pass<kbd>P</kbd></button>`;
     if (l.call) btns += `<button class="btn act-fold" data-g="call" ${dis}>Bluff!<kbd>B</kbd></button>`;
     if (l.lead) {

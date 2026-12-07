@@ -24,6 +24,7 @@ export const meta = {
     { key: 'ante', label: 'Ante', type: 'number', min: 0, def: 0, more: true },
     { key: 'blind_up_minutes', label: 'Blinds double every', short: 'Blinds double', type: 'select', def: 0, more: true, options: [[0, 'Never'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min'], [45, '45 min']] },
     { key: 'allow_rebuy', label: 'Allow rebuys — busted players can buy back in for the starting stack', short: 'Allow rebuys', type: 'check', def: false, more: true },
+    { key: 'auto_deal', label: 'Deal the next hand automatically (otherwise the table waits until everyone taps Ready)', short: 'Auto-deal next hand', type: 'check', def: false, more: true },
   ],
   validate(s) {
     if (!(s.starting_stack > 0 && s.small_blind > 0 && s.big_blind > 0)) return 'Chips and blinds must be positive whole numbers';
@@ -95,6 +96,7 @@ export function mount(c) {
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
+  document.body.classList.toggle('pk-keep', !!c.storage.get('felt.keepFolded', true));
   const slider = $('#raise-slider');
   slider.addEventListener('input', () => setRaise(slider.value));
   $('#raise-input').addEventListener('input', (e) => {
@@ -109,7 +111,7 @@ export function mount(c) {
 }
 
 export function unmount() {
-  document.body.classList.remove('four-color');
+  document.body.classList.remove('four-color', 'pk-keep');
   P = null;
   ctx = null;
 }
@@ -289,6 +291,7 @@ function renderTable(st) {
     el.classList.toggle('offline', !p.connected);
     el.classList.toggle('out', !x && (p.sitting_out || p.busted));
     el.classList.toggle('winner', winners.has(p.id));
+    el.classList.toggle('ready', !!st.room.deal_wait && (st.room.ready || []).includes(p.id));
 
     const av = $('.avatar', el);
     av.style.setProperty('--h', hue(p.name));
@@ -447,13 +450,14 @@ function renderCenter(st) {
       const hand = res.hand ? ` — ${esc(res.hand)}` : '';
       return `<div>${label}<b>${names}</b> ${verb} ${fmt(res.amount)}${hand}</div>`;
     }).join('');
-    const nextLine = r.paused ? '<div class="sub">⏸ Paused by the host</div>'
-      : r.next_hand_at ? `<div class="sub">Next hand in <span data-until="${r.next_hand_at}">…</span></div>` : '';
+    const nextLine = r.paused ? '<div class="sub">⏸ Paused by the host</div>' : readyLine(st);
     html = `<div class="result">${lines}</div>${nextLine}`;
   } else if (r.paused) {
     html = '<div class="big">⏸ Paused</div><div class="sub">No turn timer while paused</div>';
   } else if (h && h.phase === 'runout') {
     html = '<div class="sub">All in — running it out…</div>';
+  } else if (!h && r.deal_wait) {
+    html = readyLine(st);
   } else if (!h || r.waiting) {
     const showEnd = host && r.waiting && r.waiting.includes('rebuy');
     html = r.waiting ? `<div class="sub">${esc(r.waiting)}</div>${showEnd ? '<button class="btn small" data-act="end">End game</button>' : ''}` : '';
@@ -466,6 +470,17 @@ function renderCenter(st) {
   }
 }
 
+function readyLine(st) {
+  const r = st.room;
+  if (r.deal_wait) {
+    const need = r.ready_needed || [];
+    const done = need.filter((id) => (r.ready || []).includes(id)).length;
+    return `<div class="sub">Talk it over — next hand when everyone's ready <b>${done}/${need.length}</b></div>`;
+  }
+  if (r.next_hand_at) return `<div class="sub">Next hand in <span data-until="${r.next_hand_at}">…</span></div>`;
+  return '';
+}
+
 // ----------------------------------------------------------------- dock
 function renderDock(st) {
   const status = $('#dock-status');
@@ -476,7 +491,8 @@ function renderDock(st) {
   const x = h?.players.find((q) => q.id === st.me);
   const l = st.legal;
   const bits = [];
-  if (st.my_hand && x && x.cards) bits.push(`<span class="my-hand">${esc(st.my_hand)}</span>`);
+  const keep = ctx.storage.get('felt.keepFolded', true);
+  if (st.my_hand && x && x.cards && (!x.folded || keep)) bits.push(`<span class="my-hand${x.folded ? ' folded' : ''}">${x.folded ? 'You had ' : ''}${esc(st.my_hand)}</span>`);
   if (l) bits.push('<span class="timer-text" id="my-timer"></span>');
 
   if (l) {
@@ -524,7 +540,18 @@ function renderDock(st) {
       if (st.room.status === 'lobby' && ctx.isHost(st)) {
         btns.push(`<button class="btn primary" data-act="start" ${st.players.length < 2 ? 'disabled' : ''}>Start game</button>`);
       }
-      if (h && h.phase === 'complete' && x && !x.shown) btns.push('<button class="btn" data-g="show">Show cards</button>');
+      const between = st.room.status === 'playing' && !(h && h.phase !== 'complete') && !st.room.settings.auto_deal;
+      if (between && !p.busted && !p.sitting_out) {
+        const mine = (st.room.ready || []).includes(st.me);
+        const need = st.room.ready_needed || [];
+        const done = need.filter((id) => (st.room.ready || []).includes(id)).length;
+        const count = need.length ? ` · ${done}/${need.length}` : '';
+        btns.push(mine
+          ? `<button class="btn act-check" data-g="unready">✓ Ready${count}</button>`
+          : `<button class="btn primary" data-g="ready" title="Ready for the next hand">I'm ready${count}</button>`);
+      }
+      if (between && ctx.isHost(st) && !st.room.paused) btns.push('<button class="btn ghost" data-g="deal">Deal now</button>');
+      if (h && h.phase === 'complete' && x && !x.shown && x.cards) btns.push('<button class="btn" data-g="show">Show my cards</button>');
       if (p.busted && st.room.status !== 'over') {
         if (st.room.settings.allow_rebuy) btns.push(`<button class="btn primary" data-g="rebuy">Rebuy ${fmt(st.room.settings.starting_stack)}</button>`);
         else bits.push('<span>Out of chips — the host can add more</span>');
@@ -665,6 +692,9 @@ export function onClick(t) {
   }
   switch (t.dataset.g) {
     case 'show': ctx.send({ t: 'show' }); return true;
+    case 'ready': ctx.send({ t: 'ready', value: true }); return true;
+    case 'unready': ctx.send({ t: 'ready', value: false }); return true;
+    case 'deal': ctx.send({ t: 'deal' }); return true;
     case 'rebuy': ctx.send({ t: 'rebuy' }); return true;
     case 'sitout': ctx.send({ t: 'sitout', value: true }); return true;
     case 'sitin': ctx.send({ t: 'sitout', value: false }); return true;
@@ -722,13 +752,19 @@ export function onSubmit(e) {
 }
 
 export function prefsHTML() {
-  return `<label class="check"><input type="checkbox" data-pref="fourColor" ${ctx.storage.get('felt.fourColor', false) ? 'checked' : ''}><span>Four-colour deck</span></label>`;
+  return `<label class="check"><input type="checkbox" data-pref="fourColor" ${ctx.storage.get('felt.fourColor', false) ? 'checked' : ''}><span>Four-colour deck</span></label>
+    <label class="check"><input type="checkbox" data-pref="keepFolded" ${ctx.storage.get('felt.keepFolded', true) ? 'checked' : ''}><span>Keep my cards visible after I fold</span></label>`;
 }
 
 export function onPref(name, value) {
-  if (name !== 'fourColor') return;
-  ctx.storage.set('felt.fourColor', value);
-  document.body.classList.toggle('four-color', value);
+  if (name === 'fourColor') {
+    ctx.storage.set('felt.fourColor', value);
+    document.body.classList.toggle('four-color', value);
+  } else if (name === 'keepFolded') {
+    ctx.storage.set('felt.keepFolded', value);
+    document.body.classList.toggle('pk-keep', value);
+    if (P?.st) render(P.st);
+  }
 }
 
 export function hostButtons(st) {

@@ -328,7 +328,10 @@ class Fuzz(unittest.TestCase):
                     g.auto_move()
                 elif legal["call"] and roll < 0.2:
                     g.call_bluff(actor.id)
-                elif legal["pass"] and roll < 0.55:
+                elif legal["pass"] and (roll < 0.55 or not legal["play"]):
+                    if not legal["play"]:
+                        with self.assertRaises(BluffError):
+                            g.play(actor.id, actor.cards[:1], None)
                     g.pass_turn(actor.id)
                 else:
                     k = rng.randint(1, min(4, len(actor.cards)))
@@ -339,6 +342,60 @@ class Fuzz(unittest.TestCase):
             self.assertEqual(sorted(g.placings()), sorted(p.id for p in g.players))
             if g.play_to_last and not any(p.left for p in g.players):
                 self.assertEqual(len(g.places), n, "everyone gets a place")
+
+
+class PassedPlayers(unittest.TestCase):
+    """Pass once and you can only call bluff (or pass) for the rest of the round."""
+
+    def setUp(self):
+        deck = [f"{r}{s}" for r in "23456789TJQKA" for s in "shdc"]
+        self.g = Game.start([("a", 0), ("b", 1), ("c", 2)], rng=random.Random(1), deck=deck)
+        g = self.g
+        g.players[g.turn].cards  # whoever leads
+        self.order = [g.players[(g.turn + k) % 3].id for k in range(3)]
+
+    def lead(self, pid):
+        p = self.g.player(pid)
+        self.g.play(pid, p.cards[:1], p.cards[0][0])
+
+    def test_passed_player_cannot_play_but_can_call(self):
+        g = self.g
+        x, y, z = self.order
+        self.lead(x)
+        g.play(y, g.player(y).cards[:1])
+        g.pass_turn(z)
+        self.assertEqual(g.view()["passed"], [z])
+        g.play(x, g.player(x).cards[:2])
+        g.pass_turn(y)
+        self.assertEqual(g.players[g.turn].id, z)
+        legal = g.legal(g.turn)
+        self.assertFalse(legal["play"])
+        self.assertTrue(legal["passed"])
+        self.assertTrue(legal["call"])
+        self.assertEqual(legal["max"], 0)
+        snap = json.dumps(g.to_dict())
+        with self.assertRaises(BluffError):
+            g.play(z, g.player(z).cards[:1])
+        self.assertEqual(json.dumps(g.to_dict()), snap)
+        g.call_bluff(z)
+        self.assertEqual(g.phase, "reveal")
+        g.advance()
+        self.assertEqual(g.passed, [], "a new round wipes the slate")
+
+    def test_full_circle_still_closes_the_round(self):
+        g = self.g
+        x, y, z = self.order
+        self.lead(x)
+        g.pass_turn(y)
+        g.play(z, g.player(z).cards[:1])
+        g.pass_turn(x)
+        self.assertEqual(g.players[g.turn].id, y)
+        g.pass_turn(y)  # y had passed already: back round to z, who played last
+        self.assertEqual(g.round, 2)
+        self.assertEqual(g.players[g.turn].id, z, "the last player to put cards down leads")
+        self.lead(z)
+        g.play(x, g.player(x).cards[:1])  # a fresh round: everyone may play again
+        g.play(y, g.player(y).cards[:1])
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# ♠🂡🎲🃏🔪✏️ Felt — game night with friends
+# ♠🂡🎲🃏🔪✏️🚨 Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
@@ -16,6 +16,10 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 - **Mafia**: the social deduction classic for 4–16 players. Secret roles (Mafia,
   Doctor, Detective, Villagers), night kills, morning announcements and a town vote.
   The site is the narrator, so everyone plays. **[How to play Mafia →](docs/mafia.md)**
+- **Getaway**: an original heist game where nobody waits for a turn. Each room,
+  everyone secretly picks Sneak, Grab or Run; all the noise adds up on one shared alarm
+  that trips at a secret level, and everyone who stayed loses their bag. Learn it in 20
+  seconds. **[How to play Getaway →](docs/getaway.md)**
 - **Inkling**: one person draws a secret word, everyone races to guess it. Live drawing
   with brush, fill bucket, eraser and undo; faster guesses score more; hard words are
   worth more; add your own inside-joke words. **[How to play Inkling →](docs/inkling.md)**
@@ -98,6 +102,15 @@ window.FELT_SERVER = "wss://<your-app>.onrender.com/ws";
 Standard no-limit rules. The game ends when one player has all the chips, or when the
 host presses **End game** (a hand in progress is cancelled and bets are returned).
 Final standings show everyone's buy-in, final stack and net.
+
+- **Between hands the table waits** so you can talk the hand over. Everyone taps
+  **I'm ready**, and the next hand is dealt once everyone at the table is ready. People
+  who are disconnected don't hold it up. The host can **Deal now** at any time, or turn
+  on *Deal the next hand automatically* in the settings to deal after a short pause.
+- **Show my cards:** after a hand, anyone who was dealt in (even if they folded) can
+  turn their cards face up for the table.
+- **Your cards stay visible after you fold** (dimmed, with "You had …"). Turn this off in
+  the Players tab if you prefer them hidden.
 
 **Keys:** `F` fold · `C` check/call · `R` open raise (↑/↓ adjust, `Enter` confirm, `Esc` cancel).
 **Pre-actions:** tick *Check/Fold*, *Check*, *Call* or *Call any* while you wait.
@@ -182,6 +195,22 @@ written to share with friends who have never played. The short version:
 - Per-device options in the Players tab: a **narrator voice** that reads each phase aloud,
   and **Hide my role** (blur your role until you hold 👁) for playing in the same room.
 
+### Getaway
+
+Full guide: **[docs/getaway.md](docs/getaway.md)**.
+
+- A game is a few heists (5 by default). Each heist is seven rooms and then the vault.
+- Every room, everyone still inside picks in secret: **Sneak** (1 share, 1 noise), **Grab**
+  (2 shares, 2 noise) or **Run** (bank your bag, safe). The picks flip all at once.
+- The noise goes on one shared meter. The alarm trips at a secret level inside a range
+  everyone can see. If it trips, everyone who stayed loses this heist's bag.
+- Twists: 🐕 guard dogs (+3 noise, more cash), ☕ coffee breaks (meter −4), and a 💎
+  diamond that only a *lone* grabber gets.
+- The screen shows the odds of the alarm if everyone sneaks or grabs. Each heist's alarm
+  setting and rooms are sealed before the first room and checked when it ends.
+
+**Keys:** `S`/`1` sneak · `G`/`2` grab · `R`/`3` run.
+
 ### Inkling
 
 Full guide: **[docs/inkling.md](docs/inkling.md)**.
@@ -229,6 +258,10 @@ Full guide: **[docs/inkling.md](docs/inkling.md)**.
 - **Bluff called:** the challenged cards flip over. If they were all what was claimed,
   the caller picks up the whole pile and the honest player leads the next round. If
   not, the liar picks up the pile and the caller leads.
+- **Pass once and you're done adding cards for that round.** When your turn comes back
+  you can only call **Bluff!** or pass again. (Otherwise you could pass early and sneak in
+  late, and the last player to put cards down leads the next round.) A new round wipes
+  the slate.
 - **Everyone passes** round to whoever played last: the pile is discarded unseen and that
   player leads a fresh round with any rank.
 - **Getting out:** your final play still has to survive. You're out once someone plays
@@ -271,14 +304,15 @@ games/
   bridge/              rules + scoring, robot bidding & card play, game engine, BridgeRoom
   mafia/               Mafia rules engine, MafiaRoom (roles, private chat channels)
   inkling/             word bank, drawing/guessing engine, InklingRoom (ink stream, hints)
+  getaway/             heist engine (shares, shared alarm, sealed buildings), GetawayRoom
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (poker, blackjack, bridge, mafia, inkling, dice, bluff) + registry
+  js/games/            one module per game (poker, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
 tests/                 unit, fuzz, chaos and end-to-end tests
-docs/                  how-to-play guides to share with friends (Mafia, Inkling)
+docs/                  how-to-play guides to share with friends (Mafia, Getaway, Inkling)
 ```
 
 ### Adding a game
@@ -290,7 +324,7 @@ docs/                  how-to-play guides to share with friends (Mafia, Inkling)
    with no player behind them are moved by the engine's `auto_move()`, which is how
    Bridge's robots work. Games where everyone acts at once subclass `PhaseRoom` instead:
    timed phases that end early once everyone is done, plus private "whisper" log entries
-   (Mafia and Inkling). Live data that shouldn't be in every snapshot (Inkling's
+   (Mafia, Inkling and Getaway). Live data that shouldn't be in every snapshot (Inkling's
    drawing) goes out as room events, which can target specific players. Games
    played for chips subclass `ChipRoom` to get the money ledger, grants, rebuys and
    standings (poker and blackjack do). Register it in `games/__init__.py`.
@@ -307,7 +341,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-290 tests, including:
+317 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -323,7 +357,8 @@ python3 -m unittest discover -s tests -t .
   mid-game) and checks that every game ends with the right side winning and that no
   live game ever has the Mafia at parity. Inkling plays random games with people
   joining and leaving mid-turn and checks the word never reaches anyone who hasn't
-  guessed it. Blackjack re-derives
+  guessed it. Getaway plays random heists with people joining and leaving, and checks
+  that choices stay secret until everyone has picked. Blackjack re-derives
   every payout from the rules (3:2, insurance, doubles, splits, surrender) and checks
   each player's chips to the exact chip.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and

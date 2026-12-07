@@ -27,6 +27,7 @@ RUNOUT_DELAY = 1.7
 UNCONTESTED_DELAY = 2.8
 SHOWDOWN_DELAY = 6.0
 EXTRA_POT_DELAY = 1.5
+READY_DEAL_DELAY = 0.8  # once everyone is ready, a beat before the cards fly
 
 DEFAULT_SETTINGS = {
     "starting_stack": 1000,
@@ -36,6 +37,7 @@ DEFAULT_SETTINGS = {
     "turn_seconds": 30,
     "allow_rebuy": False,
     "blind_up_minutes": 0,
+    "auto_deal": False,  # off: after each hand the table waits until everyone taps Ready (or the host deals)
 }
 
 _LIMITS = {
@@ -46,6 +48,7 @@ _LIMITS = {
     "turn_seconds": (0, 600, "Turn timer"),
     "blind_up_minutes": (0, 240, "Blind increase interval"),
     "allow_rebuy": bool,
+    "auto_deal": bool,
 }
 
 
@@ -94,6 +97,9 @@ class Room(ChipRoom):
         self._turn_key = None
         self._turn_base: float | None = None
         self._restore_grace: float | None = None
+        self.ready: set[str] = set()  # who tapped "Ready for the next hand"
+        self.deal_wait = False  # the last hand is over and the table is waiting for Ready
+        self._deal_now = False  # the host asked to deal without waiting
 
     # ------------------------------------------------------------ plumbing
 
@@ -129,6 +135,14 @@ class Room(ChipRoom):
         if p.away is None:
             p.sitting_out = False
         self._deal_soon_if_idle()
+
+    def on_disconnect(self, p) -> None:
+        self._check_ready()  # people who drop off don't hold the next hand up
+
+    def _remove(self, p) -> None:
+        super()._remove(p)
+        self.ready.discard(p.id)
+        self._check_ready()
 
     def on_connect(self, p) -> None:
         if p.away == "disconnected" and p.sitting_out:
@@ -206,6 +220,9 @@ class Room(ChipRoom):
             self._clear_timer(name)
         self.turn_deadline = None
         self.next_hand_at = None
+        self.ready.clear()
+        self.deal_wait = False
+        self._deal_now = False
         self.status = "over"
         self.paused = False
         if winner is None and self.players:
@@ -247,6 +264,11 @@ class Room(ChipRoom):
             self._log("Rebuys are " + ("on" if new["allow_rebuy"] else "off"), kind="system")
         if new["starting_stack"] != old["starting_stack"]:
             self._log(f"Buy-in is now {new['starting_stack']:,}", kind="system")
+        if new["auto_deal"] != old["auto_deal"]:
+            self._log("Next hand: " + ("dealt automatically" if new["auto_deal"] else "when everyone is ready"),
+                      kind="system")
+            if new["auto_deal"] and self.deal_wait:
+                self._schedule_next_hand(1.5)
         if new["blind_up_minutes"] != old["blind_up_minutes"]:
             m = new["blind_up_minutes"]
             self.level_started_at = self.clock()
@@ -273,6 +295,7 @@ class Room(ChipRoom):
         else:
             self._log(f"{p.name} is back in", kind="system", pid=pid)
             self._deal_soon_if_idle()
+        self._check_ready()
         self._changed()
 
     def show_cards(self, pid) -> None:
@@ -306,6 +329,52 @@ class Room(ChipRoom):
 
     def cmd_show(self, pid, msg):
         self.show_cards(pid)
+
+    def cmd_ready(self, pid, msg):
+        self.set_ready(pid, bool(msg.get("value", True)))
+
+    def cmd_deal(self, pid, msg):
+        self.deal_now(pid)
+
+    # ------------------------------------------------------- between hands
+
+    def expected_ready(self) -> list:
+        """Who the next hand waits for: everyone who'll be dealt in and is here."""
+        return [p for p in self._ready_players() if p.connected]
+
+    def everyone_ready(self) -> bool:
+        need = self.expected_ready()
+        return bool(need) and all(p.id in self.ready for p in need)
+
+    def set_ready(self, pid, value: bool) -> None:
+        p = self._player(pid)
+        if self.status != "playing":
+            raise GameError("The game isn't running")
+        if self.hand_active:
+            raise GameError("Finish this hand first")
+        if value:
+            self.ready.add(p.id)
+        else:
+            self.ready.discard(p.id)
+        self._check_ready()
+        self._changed()
+
+    def deal_now(self, pid) -> None:
+        self._require_host(pid)
+        if self.status != "playing":
+            raise GameError("The game isn't running")
+        if self.hand_active:
+            raise GameError("A hand is already being played")
+        if self.paused:
+            raise GameError("Resume the game first")
+        self._deal_now = True
+        self._schedule_next_hand(0.3)
+        self._changed()
+
+    def _check_ready(self) -> None:
+        if (self.status == "playing" and self.deal_wait and not self.paused and not self.hand_active
+                and "next" not in self._timers and self.everyone_ready()):
+            self._schedule_next_hand(READY_DEAL_DELAY)
 
     # ------------------------------------------------------- hand lifecycle
 
@@ -368,6 +437,9 @@ class Room(ChipRoom):
                                sb, bb, ante, deck=shuffled_deck(self.rng))
         self.hand_settled = False
         self.next_hand_at = None
+        self.ready.clear()
+        self.deal_wait = False
+        self._deal_now = False
         self._turn_key = None
         dealer = next(p for p in ready if p.seat == self.button_seat)
         ante_txt = f" · ante {ante:,}" if ante else ""
@@ -398,6 +470,8 @@ class Room(ChipRoom):
 
     def _next_hand(self) -> None:
         self.next_hand_at = None
+        if self.hand_active:
+            return
         # Departures, chips granted mid-hand.
         self.apply_pending()
         for p in list(self.players.values()):
@@ -413,6 +487,10 @@ class Room(ChipRoom):
         if len(self.players) >= 2 and len(with_chips) == 1 and not self.settings["allow_rebuy"]:
             self.hand = None
             self._game_over(with_chips[0])
+            self._changed()
+            return
+        if not self.settings["auto_deal"] and not self._deal_now and not self.everyone_ready():
+            self.deal_wait = True  # leave the result up and talk it over; Ready deals the next one
             self._changed()
             return
         self._start_hand()
@@ -499,7 +577,7 @@ class Room(ChipRoom):
         base = super().waiting_reason()
         if base or self.status != "playing":
             return base
-        if self.hand_active or self.next_hand_at is not None:
+        if self.hand_active or self.next_hand_at is not None or self.deal_wait:
             return None
         if len(self.players) < 2:
             return "Waiting for more players"
@@ -527,7 +605,9 @@ class Room(ChipRoom):
         blind_up_at = None
         if minutes and self.level_started_at and self.status == "playing":
             blind_up_at = ms(self.level_started_at + minutes * 60)
-        return {"hand_no": self.hand_no, "next_hand_at": ms(self.next_hand_at), "blind_up_at": blind_up_at}
+        return {"hand_no": self.hand_no, "next_hand_at": ms(self.next_hand_at), "blind_up_at": blind_up_at,
+                "deal_wait": self.deal_wait, "ready": sorted(self.ready),
+                "ready_needed": [p.id for p in self.expected_ready()] if self.deal_wait else []}
 
     def game_view(self, pid, view: dict) -> None:
         ms = lambda t: int(t * 1000) if t else None  # noqa: E731
@@ -541,7 +621,7 @@ class Room(ChipRoom):
         view["hand"] = hv
         hp = h.player(pid)
         if hp is not None:
-            if not hp.folded:
+            if hp.hole:
                 view["my_hand"] = describe_cards(hp.hole + h.board)
             if h.phase == "betting" and h.to_act is not None and h.players[h.to_act].id == pid:
                 legal = h.legal_actions(h.to_act)

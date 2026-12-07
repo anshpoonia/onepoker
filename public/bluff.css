@@ -99,3 +99,7 @@
   .reveal-cards { --cw-reveal: 36px; gap: 4px; }
   .round-rank { gap: 10px; }
 }
+
+/* passed this round: can only call bluff now */
+.seat.passed .pod { opacity: .72; }
+.seat.passed .tag.fold { background: #2a1d22; }

@@ -75,5 +75,6 @@ export const sfx = {
   death() { tone(110, 0.5, { gain: 0.11, slide: 0.5 }); noise(0.25, { gain: 0.05, freq: 400 }); tone(466, 0.6, { type: 'sawtooth', gain: 0.02, at: 0.15 }); tone(440, 0.7, { type: 'sawtooth', gain: 0.02, at: 0.15 }); },
   gavel() { noise(0.05, { gain: 0.14, freq: 1200 }); tone(140, 0.12, { gain: 0.1 }); noise(0.05, { gain: 0.14, freq: 1200, at: 0.22 }); tone(140, 0.14, { gain: 0.1, at: 0.22 }); },
   pick() { tone(660, 0.06, { type: 'triangle', gain: 0.05 }); tone(880, 0.08, { type: 'triangle', gain: 0.04, at: 0.05 }); },
+  alarm() { for (let i = 0; i < 4; i++) { tone(880, 0.22, { type: 'square', gain: 0.035, at: i * 0.42, slide: 0.62 }); tone(620, 0.2, { type: 'square', gain: 0.03, at: i * 0.42 + 0.21, slide: 1.4 }); } },
   reveal() { [880, 1175, 1568].forEach((f, i) => tone(f, 0.3, { gain: 0.025, at: i * 0.06 })); },
 };
