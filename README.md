@@ -1,4 +1,4 @@
-# ♠🂡🎲🃏🔪✏️🚨 Felt — game night with friends
+# ♠🂡🏙️🎲🃏🔪✏️🚨 Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
@@ -7,6 +7,11 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 
 - **Texas Hold'em**: no-limit poker with play chips. Blinds and heads-up rules,
   min-raise and short all-in rules, side pots, split pots, rebuys, rising blinds.
+- **Tycoon**: a property-trading game for 2–8 players with a stock-market twist. Every
+  property is 10 shares, rent is paid out like a dividend, and a district's majority
+  holder is its Chair (the only one who can build). Pass on a property and it goes to an
+  open or blind auction (your choice). Float your own shares, sell to the bank, or trade
+  anything down to a single share. **[How to play Tycoon →](docs/tycoon.md)**
 - **Blackjack**: everyone plays against the house. The host picks a 1, 2, 4, 6 or
   8-deck shoe and how deep it's dealt, so card counting really works. Blackjack pays
   3:2, with insurance, doubles, splits and optional surrender.
@@ -114,6 +119,27 @@ Final standings show everyone's buy-in, final stack and net.
 
 **Keys:** `F` fold · `C` check/call · `R` open raise (↑/↓ adjust, `Enter` confirm, `Esc` cancel).
 **Pre-actions:** tick *Check/Fold*, *Check*, *Call* or *Call any* while you wait.
+
+### Tycoon
+
+Full guide: **[docs/tycoon.md](docs/tycoon.md)**.
+
+- Roll and move around a 36-space city: seven districts, four metro lines, two
+  utilities, Payday ($200), Fortune and Headlines cards, the Stock Exchange (a $2 dividend
+  per share you hold), Market Day, the Tax Office and Audit.
+- Land on something unowned: **buy it** (all 10 shares), or send it to an **open** or
+  **blind** auction (you choose; you can bid too).
+- **Shares:** rent is split among shareholders. Most shares = control (★). Over half a
+  district's shares (with every lot owned) = **Chair** (♛): double base rent, and the
+  only one who can build houses and towers.
+- **Raise money:** float shares at auction (they always sell to the top bid), sell
+  shares to the bank at half value (anyone can buy them back at full price, half on
+  Market Day), sell buildings, or trade. Deals can include cash, any shares and Audit
+  passes, can be proposed any time, and can be countered.
+- Can't pay? Raise the money or go bankrupt; your shares go to your creditor. The game
+  ends at the round limit (highest net worth wins) or when one tycoon is left.
+
+**Keys:** `R`/`Space` roll · `B` buy · `E` end turn · `Esc` close a panel.
 
 ### Blackjack
 
@@ -305,14 +331,15 @@ games/
   mafia/               Mafia rules engine, MafiaRoom (roles, private chat channels)
   inkling/             word bank, drawing/guessing engine, InklingRoom (ink stream, hints)
   getaway/             heist engine (shares, shared alarm, sealed buildings), GetawayRoom
+  tycoon/              the city & cards, share-based property engine, robot player, TycoonRoom (auction clock)
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (poker, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
+  js/games/            one module per game (poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
 tests/                 unit, fuzz, chaos and end-to-end tests
-docs/                  how-to-play guides to share with friends (Mafia, Getaway, Inkling)
+docs/                  how-to-play guides to share with friends (Tycoon, Mafia, Getaway, Inkling)
 ```
 
 ### Adding a game
@@ -341,7 +368,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-317 tests, including:
+349 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -358,7 +385,9 @@ python3 -m unittest discover -s tests -t .
   live game ever has the Mafia at parity. Inkling plays random games with people
   joining and leaving mid-turn and checks the word never reaches anyone who hasn't
   guessed it. Getaway plays random heists with people joining and leaving, and checks
-  that choices stay secret until everyone has picked. Blackjack re-derives
+  that choices stay secret until everyone has picked. Tycoon plays bot games (buying,
+  bidding, floating, trading, people leaving) and checks that every property always adds
+  up to exactly 10 shares and nobody's cash goes negative. Blackjack re-derives
   every payout from the rules (3:2, insurance, doubles, splits, surrender) and checks
   each player's chips to the exact chip.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and

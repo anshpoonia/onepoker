@@ -618,5 +618,53 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not c.errors() for c in (host, guest)), [c.errors() for c in (host, guest)])
 
 
+    async def test_tycoon_sealed_bids_and_private_offers(self):
+        host = await self.client()
+        await host.send(t="create", game="tycoon", name="Host", settings={"turn_seconds": 0})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        third = await self.client()
+        await third.send(t="join", room=host.joined["room"], name="Third")
+        await third.wait(lambda c: c.joined and c.state)
+        await host.wait(lambda c: len(c.state["players"]) == 3)
+        await host.send(t="start")
+        everyone = (host, guest, third)
+        lander = None
+        for _ in range(60):
+            await asyncio.sleep(0.05)
+            for c in everyone:
+                legal = (c.state or {}).get("legal") or {}
+                if legal.get("kind") != "turn":
+                    continue
+                ph = legal["phase"]
+                if ph == "buy":
+                    lander = c
+                    break
+                await c.send(t="roll" if ph == "roll" or legal.get("again") else ("endturn" if ph == "manage" else "bankrupt"))
+                await c.wait(lambda cc, s=legal["seq"]: (cc.state.get("legal") or {}).get("seq") != s, timeout=3)
+            if lander:
+                break
+        self.assertIsNotNone(lander)
+        await lander.send(t="decline", mode="blind")
+        bidder = next(c for c in everyone if c is not lander)
+        await bidder.wait(lambda c: (c.state.get("legal") or {}).get("kind") == "bid")
+        await bidder.send(t="bid", amount=137)
+        await bidder.wait(lambda c: c.state["match"]["auction"] and c.state["match"]["auction"].get("mine") == 137)
+        await lander.wait(lambda c: bidder.joined["pid"] in c.state["match"]["auction"]["submitted"])
+        for m in lander.msgs:
+            if m["t"] == "state" and m.get("match") and m["match"].get("auction"):
+                self.assertNotIn("137", json.dumps(m["match"]["auction"]))
+        other = next(c for c in everyone if c not in (lander, bidder))
+        await bidder.send(t="offer", to=other.joined["pid"], give={"cash": 5}, get={})
+        await other.wait(lambda c: len(c.state["match"]["trades"]) == 1)
+        await asyncio.sleep(0.1)
+        self.assertEqual(lander.state["match"]["trades"], [])
+        self.assertTrue(any(m["t"] == "event" and m.get("type") == "offer" for m in other.msgs))
+        self.assertFalse(any(m["t"] == "event" and m.get("type") == "offer" for m in lander.msgs))
+        self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
+
+
 if __name__ == "__main__":
     unittest.main()

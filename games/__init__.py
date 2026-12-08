@@ -11,6 +11,7 @@ from games.getaway.room import Room as GetawayRoom
 from games.inkling.room import Room as InklingRoom
 from games.mafia.room import Room as MafiaRoom
 from games.poker.room import Room as PokerRoom
+from games.tycoon.room import Room as TycoonRoom
 
 GAMES = {
     PokerRoom.GAME: PokerRoom,
@@ -21,6 +22,7 @@ GAMES = {
     MafiaRoom.GAME: MafiaRoom,
     InklingRoom.GAME: InklingRoom,
     GetawayRoom.GAME: GetawayRoom,
+    TycoonRoom.GAME: TycoonRoom,
 }
 
 DEFAULT_GAME = PokerRoom.GAME

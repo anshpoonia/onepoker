@@ -1,0 +1,135 @@
+import json
+import random
+import unittest
+
+from felt.room import GameError
+from games.tycoon import room as room_mod
+from games.tycoon.board import SHARES
+from games.tycoon.room import Room
+from tests.fakes import FakeClock
+
+
+def make(n=3, **settings):
+    clock = FakeClock()
+    r = Room("TYCO", Room.clean_settings(settings), clock=clock, scheduler=clock, rng=random.Random(4))
+    events = []
+    r.on_event = lambda room, e: events.append(e)
+    ps = [r.join(f"P{i}") for i in range(n)]
+    r.start(ps[0].id)
+    return r, clock, ps, events
+
+
+def to_buy(r):
+    """Roll until the player on turn lands on something for sale."""
+    m = r.match
+    for _ in range(40):
+        if m.phase == "buy":
+            return True
+        pid = m.current
+        if m.phase == "roll" or (m.phase == "manage" and m.again):
+            r.dispatch(pid, "roll", {})
+        elif m.phase == "manage":
+            r.dispatch(pid, "endturn", {})
+        elif m.phase == "debt":
+            r.dispatch(pid, "bankrupt", {})
+    return False
+
+
+class Auctions(unittest.TestCase):
+    def test_open_auction_clock(self):
+        r, clock, ps, _ = make(3, turn_seconds=0)
+        self.assertTrue(to_buy(r))
+        m = r.match
+        lander = m.current
+        r.dispatch(lander, "decline", {"mode": "open"})
+        self.assertAlmostEqual(r.auction_deadline - clock(), room_mod.OPEN_START)
+        clock.advance(10)
+        other = next(p.id for p in ps if p.id != lander)
+        r.dispatch(other, "bid", {"amount": 40, "auction": m.auction["id"]})
+        self.assertAlmostEqual(r.auction_deadline - clock(), room_mod.OPEN_EXTEND, places=3)
+        with self.assertRaises(GameError):
+            r.dispatch(other, "bid", {"amount": 41, "auction": 999})
+        clock.advance(room_mod.OPEN_EXTEND + 0.1)
+        self.assertIsNone(m.auction)
+        self.assertEqual(m.last_auction["winner"], other)
+        self.assertEqual(m.props[str(m.last_auction["prop"])]["shares"], {other: SHARES})
+
+    def test_blind_closes_when_everyone_has_bid(self):
+        r, clock, ps, _ = make(3, turn_seconds=0)
+        self.assertTrue(to_buy(r))
+        m = r.match
+        r.dispatch(m.current, "decline", {"mode": "blind"})
+        self.assertAlmostEqual(r.auction_deadline - clock(), room_mod.BLIND_SECONDS)
+        for p in ps:
+            r.dispatch(p.id, "bid", {"amount": 10 + p.seat})
+        clock.advance(room_mod.AUCTION_QUICK + 0.1)
+        self.assertIsNone(m.auction)
+        v = r.view_for(ps[0].id)["match"]["last_auction"]
+        self.assertEqual(len(v["bids"]), 3)
+
+    def test_pause_freezes_auction(self):
+        r, clock, ps, _ = make(3, turn_seconds=0)
+        self.assertTrue(to_buy(r))
+        m = r.match
+        r.dispatch(m.current, "decline", {"mode": "blind"})
+        clock.advance(5)
+        r.set_paused(ps[0].id, True)
+        clock.advance(300)
+        self.assertIsNotNone(m.auction)
+        r.set_paused(ps[0].id, False)
+        self.assertAlmostEqual(r.auction_deadline - clock(), room_mod.BLIND_SECONDS - 5, places=3)
+
+
+class Commands(unittest.TestCase):
+    def test_trading_over_commands(self):
+        r, clock, ps, events = make(3, turn_seconds=0)
+        m = r.match
+        m.props["5"] = {"shares": {ps[0].id: SHARES}, "level": 0, "ctrl": ps[0].id}
+        r.dispatch(ps[0].id, "offer", {"to": ps[1].id, "give": {"shares": {"5": 4}}, "get": {"cash": 100}})
+        self.assertTrue(any(e["type"] == "offer" and e["to"] == [ps[1].id] for e in events))
+        t = r.view_for(ps[1].id)["match"]["trades"][0]
+        self.assertEqual(r.view_for(ps[2].id)["match"]["trades"], [])
+        r.dispatch(ps[1].id, "respond", {"id": t["id"], "accept": True})
+        self.assertEqual(m.props["5"]["shares"], {ps[0].id: 6, ps[1].id: 4})
+        with self.assertRaises(GameError):
+            r.dispatch(ps[1].id, "respond", {"id": t["id"], "accept": True})
+
+    def test_turn_timer_plays_for_you(self):
+        r, clock, ps, _ = make(2, turn_seconds=20)
+        m = r.match
+        first = m.current
+        clock.advance(400)
+        self.assertGreater(m.round, 0)
+        self.assertTrue(any("ran out of time" in e["text"] for e in r.log))
+        self.assertTrue(r.players[first].away)
+
+    def test_leave_and_persist(self):
+        r, clock, ps, _ = make(3, turn_seconds=30)
+        m = r.match
+        m.props["8"] = {"shares": {ps[2].id: SHARES}, "level": 0, "ctrl": ps[2].id}
+        r.leave(ps[2].id)
+        self.assertEqual(m.props["8"]["shares"], {"bank": SHARES})
+        clock2 = FakeClock(clock())
+        r2 = Room.from_dict(json.loads(json.dumps(r.to_dict())), clock=clock2, scheduler=clock2)
+        r2.restore()
+        self.assertEqual(r2.match.props, m.props)
+        self.assertIsNotNone(r2.match._rng)
+        clock2.advance(200)
+        json.dumps(r2.view_for(ps[0].id))
+
+    def test_full_game_with_a_round_limit(self):
+        r, clock, ps, _ = make(3, turn_seconds=5, rounds=3)
+        for _ in range(3000):
+            if r.status == "over":
+                break
+            m = r.match
+            if m.auction:
+                clock.advance(1)
+                continue
+            clock.advance(1)
+        self.assertEqual(r.status, "over")
+        self.assertTrue(any("wins game 1" in e["text"] or "tie for" in e["text"] for e in r.log))
+
+
+if __name__ == "__main__":
+    unittest.main()
