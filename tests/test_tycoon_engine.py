@@ -4,7 +4,7 @@ import unittest
 
 from games.tycoon import bot
 from games.tycoon.board import (AUDIT_FINE, AUDIT_SPACE, LEVEL_MULT, MARKET_SPACE, METRO_RENT, SALARY, SHARES,
-                                SPACES, START_CASH, bank_buyback, base_rent, build_cost, share_price)
+                                SPACES, START_CASH, bank_buyback, base_rent, build_cost, share_price, space_index)
 from games.tycoon.engine import BANK, Game, TycoonError
 
 
@@ -34,16 +34,21 @@ def own(g, idx, shares, level=0):
     g._recount(idx)
 
 
-ROPE, FISH = 1, 2  # Old Docks (2 lots)
-SPICE, COPPER, SILK = 5, 6, 8  # Spice Bazaar
-RED, BLUE = 4, 15
+ROPE, FISH = space_index("Margao"), space_index("Panaji")  # Goa (2 cities)
+SPICE, COPPER, SILK = space_index("Jodhpur"), space_index("Udaipur"), space_index("Jaipur")  # Rajasthan
+RED, BLUE = space_index("Howrah Junction"), space_index("Chennai Central")
+POWER, WATER = space_index("Power Grid"), space_index("Jal Board")
+
+
+def P(i):
+    return SPACES[i]["price"]
 
 
 class Rent(unittest.TestCase):
     def test_rent_is_a_dividend(self):
         g = new()
         own(g, SPICE, {"p0": 6, "p1": 4})
-        rent = base_rent(120)
+        rent = base_rent(P(SPICE))
         to = g._rent_split(SPICE, rent, "p2")
         self.assertEqual(sum(to.values()), rent)
         self.assertEqual(to["p0"], rent * 6 // 10 + (rent - rent * 6 // 10 - rent * 4 // 10))
@@ -58,7 +63,7 @@ class Rent(unittest.TestCase):
         g = new()
         own(g, SPICE, {"p1": 6, "p2": 4})
         g.roll("p0", Dice([2, 3]))  # 0 -> 5
-        rent = base_rent(120)
+        rent = base_rent(P(SPICE))
         self.assertEqual(g.players["p0"]["cash"], START_CASH - rent)
         self.assertEqual(g.players["p1"]["cash"] + g.players["p2"]["cash"], 2 * START_CASH + rent)
         self.assertEqual(g.phase, "manage")
@@ -69,16 +74,16 @@ class Rent(unittest.TestCase):
         self.assertIsNone(g.chair(0), "Fishmarket Row is still unowned")
         own(g, FISH, {"p1": 9, "p0": 1})
         self.assertEqual(g.chair(0), "p0", "11 of 20 shares is a majority")
-        self.assertEqual(g.rent(ROPE, 7), base_rent(70) * 2)
+        self.assertEqual(g.rent(ROPE, 7), base_rent(P(ROPE)) * 2)
         with self.assertRaises(TycoonError):
             g.build("p1", FISH)
         g.build("p0", FISH)  # the Chair can build even where they hold little
         g.build("p0", FISH)
         self.assertEqual(g.prop(FISH)["level"], 2)
-        self.assertEqual(g.rent(FISH, 7), base_rent(90) * LEVEL_MULT[2])
-        self.assertEqual(g.players["p0"]["cash"], START_CASH - 2 * build_cost(90))
+        self.assertEqual(g.rent(FISH, 7), base_rent(P(FISH)) * LEVEL_MULT[2])
+        self.assertEqual(g.players["p0"]["cash"], START_CASH - 2 * build_cost(P(FISH)))
         g.demolish("p0", FISH)
-        self.assertEqual(g.players["p0"]["cash"], START_CASH - 2 * build_cost(90) + build_cost(90) // 2)
+        self.assertEqual(g.players["p0"]["cash"], START_CASH - 2 * build_cost(P(FISH)) + build_cost(P(FISH)) // 2)
         g._move_shares(FISH, "p0", "p1", 1)
         self.assertIsNone(g.chair(0), "10 of 20 isn't a majority")
         with self.assertRaises(TycoonError):
@@ -95,7 +100,7 @@ class Rent(unittest.TestCase):
         g.players["p2"]["pos"] = SILK - 3
         g.turn = 2
         g.roll("p2", Dice([1, 2]))
-        self.assertEqual(g.players["p1"]["cash"], before + base_rent(140) * LEVEL_MULT[1],
+        self.assertEqual(g.players["p1"]["cash"], before + base_rent(P(SILK)) * LEVEL_MULT[1],
                          "the minority owner collects the higher rent the Chair paid for")
 
     def test_metro_and_utility(self):
@@ -104,10 +109,10 @@ class Rent(unittest.TestCase):
         self.assertEqual(g.rent(RED, 7), METRO_RENT[0])
         own(g, BLUE, {"p0": 6, "p1": 4})
         self.assertEqual(g.rent(RED, 7), METRO_RENT[1])
-        own(g, 11, {"p1": SHARES})
-        self.assertEqual(g.rent(11, 8), 40)
-        own(g, 30, {"p1": 7, "p0": 3})
-        self.assertEqual(g.rent(11, 8), 96)
+        own(g, POWER, {"p1": SHARES})
+        self.assertEqual(g.rent(POWER, 8), 40)
+        own(g, WATER, {"p1": 7, "p0": 3})
+        self.assertEqual(g.rent(POWER, 8), 96)
 
 
 class BankAndAuctions(unittest.TestCase):
@@ -115,14 +120,14 @@ class BankAndAuctions(unittest.TestCase):
         g = new()
         own(g, SPICE, {"p0": SHARES})
         g.sell_to_bank("p0", SPICE, 4)
-        self.assertEqual(g.players["p0"]["cash"], START_CASH + 4 * bank_buyback(120))
+        self.assertEqual(g.players["p0"]["cash"], START_CASH + 4 * bank_buyback(P(SPICE)))
         self.assertEqual(g.prop(SPICE)["shares"], {"p0": 6, BANK: 4})
         g.turn = 1
         g.buy_from_bank("p1", SPICE, 2)
-        self.assertEqual(g.players["p1"]["cash"], START_CASH - 2 * share_price(120))
+        self.assertEqual(g.players["p1"]["cash"], START_CASH - 2 * share_price(P(SPICE)))
         g.market = True
         g.buy_from_bank("p1", SPICE, 2)
-        self.assertEqual(g.players["p1"]["cash"], START_CASH - 2 * share_price(120) - 2 * ((share_price(120) + 1) // 2))
+        self.assertEqual(g.players["p1"]["cash"], START_CASH - 2 * share_price(P(SPICE)) - 2 * ((share_price(P(SPICE)) + 1) // 2))
         with self.assertRaises(TycoonError):
             g.buy_from_bank("p1", SPICE, 1)
         with self.assertRaises(TycoonError):
@@ -245,7 +250,7 @@ class Debt(unittest.TestCase):
         g.roll("p0", Dice([2, 3]))
         self.assertEqual(g.phase, "debt")
         owe = g.debt["amount"]
-        self.assertEqual(owe, base_rent(120) * LEVEL_MULT[5])
+        self.assertEqual(owe, base_rent(P(SPICE)) * LEVEL_MULT[5])
         with self.assertRaises(TycoonError):
             g.pay_debt("p0")
         with self.assertRaises(TycoonError):
@@ -276,7 +281,7 @@ class Debt(unittest.TestCase):
         g.players["p1"]["cash"] = 5
         g._apply("p0", {"do": "each", "n": 20}, random.Random(0), 0)
         self.assertEqual(g.prop(SPICE)["shares"].get(BANK), 3)
-        self.assertEqual(g.players["p1"]["cash"], 5 + 3 * bank_buyback(120) - 20)
+        self.assertEqual(g.players["p1"]["cash"], 5 + 3 * bank_buyback(P(SPICE)) - 20)
         g.players["p2"]["cash"] = 0
         g._apply("p0", {"do": "each", "n": 20}, random.Random(0), 0)
         self.assertTrue(g.players["p2"]["bankrupt"])
@@ -285,8 +290,8 @@ class Debt(unittest.TestCase):
 class AuditAndDice(unittest.TestCase):
     def test_busted_and_ways_out(self):
         g = new()
-        g.players["p0"]["pos"] = 20
-        g.roll("p0", Dice([3, 4]))  # -> 27 Busted!
+        g.players["p0"]["pos"] = 23
+        g.roll("p0", Dice([3, 4]))  # -> 30 Income Tax Raid!
         self.assertEqual((g.players["p0"]["pos"], g.players["p0"]["audit"]), (AUDIT_SPACE, True))
         g.end_turn("p0")
         g.end_turn("p1") if g.phase == "manage" else None
@@ -315,16 +320,14 @@ class AuditAndDice(unittest.TestCase):
 
     def test_doubles(self):
         g = new()
-        g.roll("p0", Dice([2, 2]))
+        g.roll("p0", Dice([3, 3]))  # -> 6, Howrah Junction
         g.decline("p0", "open")
         g.close_auction(random.Random(0))
         self.assertTrue(g.again)
         with self.assertRaises(TycoonError):
             g.end_turn("p0")
-        g.roll("p0", Dice([3, 3]))
-        if g.phase == "buy":
-            g.decline("p0", "open")
-            g.close_auction(random.Random(0))
+        g.roll("p0", Dice([2, 2]))  # -> 10, just visiting Audit
+        self.assertEqual(g.phase, "manage")
         g.roll("p0", Dice([1, 1]))
         self.assertTrue(g.players["p0"]["audit"], "three doubles in a row")
         g.end_turn("p0")
@@ -333,22 +336,22 @@ class AuditAndDice(unittest.TestCase):
     def test_salary_and_spaces(self):
         g = new()
         g.players["p0"]["pos"] = 33
-        g.roll("p0", Dice([2, 5]))  # 33 -> 4 (Red Line), passing Payday
+        g.roll("p0", Dice([2, 5]))  # 33 -> 0: landing on Payday pays too
         self.assertEqual(g.players["p0"]["cash"], START_CASH + SALARY)
         g2 = new()
         own(g2, SPICE, {"p0": SHARES})
-        g2.players["p0"]["pos"] = 3
-        g2.roll("p0", Dice([1, 3]))  # -> 7 Stock Exchange
+        g2.players["p0"]["pos"] = 21
+        g2.roll("p0", Dice([1, 3]))  # -> 25 Dalal Street
         self.assertEqual(g2.players["p0"]["cash"], START_CASH + 2 * SHARES)
         g3 = new()
-        g3.players["p0"]["pos"] = 21
-        g3.roll("p0", Dice([1, 3]))  # -> 25 Tax Office
+        g3.players["p0"]["pos"] = 0
+        g3.roll("p0", Dice([1, 3]))  # -> 4 GST Office
         self.assertEqual(g3.players["p0"]["cash"], START_CASH - START_CASH // 10)
         g4 = new()
-        g4.players["p0"]["pos"] = 14
-        g4.roll("p0", Dice([1, 3]))  # -> 18 Market Day
+        g4.players["p0"]["pos"] = 16
+        g4.roll("p0", Dice([1, 3]))  # -> 20 Sunday Bazaar
         self.assertTrue(g4.market)
-        self.assertEqual(MARKET_SPACE, 18)
+        self.assertEqual(MARKET_SPACE, 20)
 
     def test_cards_apply(self):
         g = new()
@@ -366,7 +369,7 @@ class Ending(unittest.TestCase):
     def test_round_limit_and_net_worth(self):
         g = new(2, rounds=2)
         own(g, SPICE, {"p1": SHARES}, level=2)
-        self.assertEqual(g.net_worth("p1"), START_CASH + 120 + 2 * build_cost(120))
+        self.assertEqual(g.net_worth("p1"), START_CASH + P(SPICE) + 2 * build_cost(P(SPICE)))
         for _ in range(4):
             g.phase = "manage"
             g.again = False
@@ -434,6 +437,72 @@ class Fuzz(unittest.TestCase):
                 self.assertEqual(g.phase, "over", trial)
             if g.phase == "over":
                 self.assertTrue(g.winners or len(g.active()) == 0)
+
+
+class IndiaEdition(unittest.TestCase):
+    def test_board(self):
+        from games.tycoon.board import DECKS, GROUP_LOTS, GROUPS, METROS, N_SPACES, UTILITIES
+        self.assertEqual(N_SPACES, 40)
+        self.assertEqual(len(GROUPS), 8)
+        self.assertEqual(sum(len(v) for v in GROUP_LOTS.values()), 22)
+        self.assertEqual(len(METROS), 4)
+        self.assertEqual(len(UTILITIES), 2)
+        self.assertEqual(SPACES[AUDIT_SPACE]["kind"], "audit")
+        self.assertEqual(SPACES[30]["kind"], "busted")
+        self.assertEqual(SPACES[39]["name"], "Mumbai")
+        prices = [SPACES[i]["price"] for g in sorted(GROUP_LOTS) for i in GROUP_LOTS[g]]
+        self.assertEqual(prices, sorted(prices), "states get pricier around the board")
+        for deck in DECKS.values():
+            self.assertEqual(len(deck), 18)
+            self.assertEqual(len({c["id"] for c in deck}), 18)
+        for c in DECKS["headline"] + DECKS["fortune"]:
+            if c["do"] == "move_to":
+                self.assertLess(c["to"], N_SPACES)
+
+    def test_every_card_runs(self):
+        from games.tycoon.board import DECKS
+        for card in DECKS["headline"] + DECKS["fortune"]:
+            g = new()
+            own(g, SPICE, {"p0": 6, "p1": 4}, level=2)
+            own(g, COPPER, {"p0": SHARES})
+            own(g, SILK, {"p0": SHARES})
+            g.players["p0"]["pos"] = 8
+            g._apply("p0", card, random.Random(1), 0)
+            for pr in g.props.values():
+                self.assertEqual(sum(pr["shares"].values()), SHARES)
+            json.dumps(g.view("p0"))
+
+    def test_share_cards(self):
+        g = new()
+        own(g, SPICE, {"p0": 6, "p1": 4})
+        own(g, COPPER, {"p0": SHARES})
+        own(g, SILK, {"p0": SHARES})
+        own(g, RED, {"p1": SHARES})
+        rng = random.Random(0)
+        g._apply("p0", {"do": "per_share", "n": 3}, rng, 0)
+        self.assertEqual(g.players["p0"]["cash"], START_CASH + 26 * 3)
+        g._apply("p0", {"do": "per_control", "n": 15}, rng, 0)
+        self.assertEqual(g.players["p0"]["cash"], START_CASH + 78 + 45)
+        g._apply("p0", {"do": "chair_bonus", "n": 100}, rng, 0)
+        self.assertEqual(g.players["p0"]["cash"], START_CASH + 78 + 45 + 100)
+        before = g.players["p0"]["cash"]
+        g._apply("p0", {"do": "sebi"}, rng, 0)
+        self.assertEqual(g.prop(SILK)["shares"], {"p0": 9, BANK: 1}, "the priciest holding loses a share")
+        self.assertEqual(g.players["p0"]["cash"], before + bank_buyback(P(SILK)))
+        g._apply("p0", {"do": "market"}, rng, 0)
+        self.assertTrue(g.market)
+        g.market = False
+        g._apply("p1", {"do": "market"}, rng, 0)
+        self.assertFalse(g.market, "only the player on turn gets the half-price bazaar")
+        g._apply("p0", {"do": "per_share", "n": -3}, rng, 0)
+        self.assertEqual(g.players["p0"]["cash"], before + bank_buyback(P(SILK)) - 25 * 3)
+
+    def test_rupees(self):
+        from games.tycoon.engine import money
+        self.assertEqual(money(1500), "₹1,500")
+        self.assertEqual(money(-20), "-₹20")
+        g = new()
+        self.assertIn("₹1,500", g.log[0]["text"])
 
 
 if __name__ == "__main__":

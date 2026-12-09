@@ -12,6 +12,7 @@ import * as mafia from './mafia.js';
 import * as inkling from './inkling.js';
 import * as getaway from './getaway.js';
 import * as tycoon from './tycoon.js';
+import * as sovereign from './sovereign.js';
 
-export const GAMES = [poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff];
+export const GAMES = [sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff];
 export const byId = Object.fromEntries(GAMES.map((g) => [g.meta.id, g]));

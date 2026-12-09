@@ -1,4 +1,4 @@
-"""A Tycoon table.
+"""A Tycoon (India edition) table.
 
 ``MatchRoom`` supplies the turn clock for whoever's turn it is (every action
 restarts it; away players are played for), the scoreboard, pausing and
@@ -12,7 +12,7 @@ from felt.match_room import MatchPlayer, MatchRoom
 from felt.room import GameError, as_int
 
 from .board import START_CASH, client_board
-from .engine import Game, TycoonError
+from .engine import Game, TycoonError, money
 
 OPEN_START = 12.0  # an open auction runs at least this long…
 OPEN_EXTEND = 7.0  # …and every bid gives everyone this long to answer
@@ -65,7 +65,16 @@ class Room(MatchRoom):
         return g
 
     def load(self, data: dict) -> None:
-        super().load(data)
+        try:
+            super().load(data)
+        except TycoonError:
+            # A game saved on an older board cannot continue on this one: keep the
+            # room and its people, and send them back to the lobby.
+            self.match = None
+            self.game_no = data.get("game_no", 0)
+            if self.status in ("playing", "over"):
+                self.status = "lobby"
+                self._log("The board was updated, so the game in progress was reset. Start a new one!", kind="system")
         if self.match is not None:
             self.match._rng = self.rng
 
@@ -82,7 +91,7 @@ class Room(MatchRoom):
         m = self.match
         names = " and ".join(self._name(w) for w in winners)
         worth = m.net_worth(winners[0]) if m else 0
-        return f"🏆 {names} {'tie for' if len(winners) > 1 else 'wins'} game {self.game_no} — net worth ${worth:,}"
+        return f"🏆 {names} {'tie for' if len(winners) > 1 else 'wins'} game {self.game_no} — net worth {money(worth)}"
 
     def match_player_view(self, p, playing: bool) -> dict:
         m = self.match
@@ -97,7 +106,7 @@ class Room(MatchRoom):
             self._log("Game length: " + (f"{r} rounds" if r else "until one tycoon is left")
                       + (" (from the next game)" if self.live else ""), kind="system")
         if new["start_cash"] != old["start_cash"]:
-            self._log(f"Starting cash: ${new['start_cash']:,}" + (" (from the next game)" if self.live else ""),
+            self._log(f"Starting cash: {money(new['start_cash'])}" + (" (from the next game)" if self.live else ""),
                       kind="system")
 
     # ------------------------------------------------------------ the auction clock

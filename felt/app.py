@@ -432,7 +432,8 @@ class App:
             for code, room in list(self.rooms.items()):
                 anyone = any(p.connected for p in room.players.values())
                 idle = now - room.last_activity
-                if (not room.players and idle > EMPTY_ROOM_TTL) or (not anyone and idle > ROOM_IDLE_TTL):
+                keep = getattr(room, "IDLE_TTL", ROOM_IDLE_TTL)  # long games (Sovereign) wait longer
+                if (not room.players and idle > EMPTY_ROOM_TTL) or (not anyone and idle > keep):
                     log.info("closing idle room %s", code)
                     self._drop_room(code)
 

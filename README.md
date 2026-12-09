@@ -1,15 +1,23 @@
-# ♠🂡🏙️🎲🃏🔪✏️🚨 Felt — game night with friends
+# ♠🂡👑🏙️🎲🃏🔪✏️🚨 Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
 
 **Games**
 
+- **Sovereign**: hex-map strategy for long nights, for 1–8 players plus AI tribes.
+  Pick one of 8 tribes (each with its own start, ability and unique unit), capture
+  villages, grow cities, climb a 30-tech tree, race for world wonders and declare wars.
+  Tribes at peace move at the same time, so big games stay fast; tribes at war take
+  turns. Win by conquest, by holding the Crown, or on score. Map size from Tiny to
+  Massive. Save a long game to a file and pick it up later in any room.
+  **[How to play Sovereign →](docs/sovereign.md)**
 - **Texas Hold'em**: no-limit poker with play chips. Blinds and heads-up rules,
   min-raise and short all-in rules, side pots, split pots, rebuys, rising blinds.
-- **Tycoon**: a property-trading game for 2–8 players with a stock-market twist. Every
-  property is 10 shares, rent is paid out like a dividend, and a district's majority
-  holder is its Chair (the only one who can build). Pass on a property and it goes to an
+- **Tycoon: India edition**: a property-trading game for 2–8 players with a
+  stock-market twist. Buy cities from Margao to Mumbai. Every city is 10 shares, rent
+  is paid out like a dividend, and a state's majority holder is its Chair (the only one
+  who can build). Pass on a property and it goes to an
   open or blind auction (your choice). Float your own shares, sell to the bank, or trade
   anything down to a single share. **[How to play Tycoon →](docs/tycoon.md)**
 - **Blackjack**: everyone plays against the house. The host picks a 1, 2, 4, 6 or
@@ -120,21 +128,56 @@ Final standings show everyone's buy-in, final stack and net.
 **Keys:** `F` fold · `C` check/call · `R` open raise (↑/↓ adjust, `Enter` confirm, `Esc` cancel).
 **Pre-actions:** tick *Check/Fold*, *Check*, *Call* or *Call any* while you wait.
 
-### Tycoon
+### Sovereign
+
+Full guide: **[docs/sovereign.md](docs/sovereign.md)**.
+
+- A hex map of land and sea in four world types (Continents, Pangaea, Archipelago,
+  Highlands), six sizes (11×11 to 32×32, or auto-sized to the table), fog of war,
+  villages, ruins, beast lairs and, in Crown games, the Crown in the middle.
+- **8 tribes** with different starting techs, abilities and unique units, and home
+  lands to match.
+- **Cities** level up from harvesting and buildings; each level-up offers a choice of
+  reward (workshop, walls, wider borders, a free Champion…). An army limit grows with
+  your cities.
+- **30 techs** in 6 branches, cheaper once a tribe you've met knows them; **6 world
+  wonders**, each built once in the whole world.
+- **Combat** with terrain, walls, forts, flanking, counter-attacks, zones of control,
+  ranged units, catapults, ships, embarking, promotions and a damage preview before
+  every attack.
+- **Diplomacy:** start at peace; wars, peace and alliances take effect next round;
+  truces; teams. Tribes at peace share a turn slot and move together, while tribes at
+  war alternate, so nobody races anyone to the click.
+- **AI tribes** fill empty seats and take over for anyone who leaves. The game freezes
+  while nobody is connected.
+- **Save and load:** the host downloads the game as a file and loads it into any
+  Sovereign room later. Players claim their old tribes and play on. The file is
+  uploaded in small gzip pieces, then checked (fingerprint, sizes, every field) before
+  it's accepted.
+
+**Keys:** `N`/`Space` next unit · `E` end turn · `Esc` deselect · `Enter` confirm attack
+· arrows pan · `+`/`-` zoom.
+
+### Tycoon: India edition
 
 Full guide: **[docs/tycoon.md](docs/tycoon.md)**.
 
-- Roll and move around a 36-space city: seven districts, four metro lines, two
-  utilities, Payday ($200), Fortune and Headlines cards, the Stock Exchange (a $2 dividend
-  per share you hold), Market Day, the Tax Office and Audit.
+- Roll and move around a 40-space board of India: 22 cities in 8 states (Goa to
+  Maharashtra), 4 railway stations (Howrah Junction, Chennai Central, Old Delhi
+  Junction, CST Mumbai), Power Grid and Jal Board, and Payday (₹200).
+- Two 18-card decks: **Kismat** (your own luck) and **Breaking News** (markets and the
+  nation, including share cards such as a Sensex rally, a Dalal Street bear market and a
+  SEBI inquiry).
+- Special spaces: **Dalal Street** (₹2 dividend per share you hold), the **GST Office**,
+  **Sunday Bazaar** (bank shares at half price), **Audit**, and the **Income Tax Raid**.
 - Land on something unowned: **buy it** (all 10 shares), or send it to an **open** or
   **blind** auction (you choose; you can bid too).
 - **Shares:** rent is split among shareholders. Most shares = control (★). Over half a
-  district's shares (with every lot owned) = **Chair** (♛): double base rent, and the
+  state's shares (with every city owned) = **Chair** (♛): double base rent, and the
   only one who can build houses and towers.
 - **Raise money:** float shares at auction (they always sell to the top bid), sell
-  shares to the bank at half value (anyone can buy them back at full price, half on
-  Market Day), sell buildings, or trade. Deals can include cash, any shares and Audit
+  shares to the bank at half value (anyone can buy them back at full price, half at
+  Sunday Bazaar), sell buildings, or trade. Deals can include cash, any shares and Audit
   passes, can be proposed any time, and can be countered.
 - Can't pay? Raise the money or go bankrupt; your shares go to your creditor. The game
   ends at the round limit (highest net worth wins) or when one tycoon is left.
@@ -331,15 +374,16 @@ games/
   mafia/               Mafia rules engine, MafiaRoom (roles, private chat channels)
   inkling/             word bank, drawing/guessing engine, InklingRoom (ink stream, hints)
   getaway/             heist engine (shares, shared alarm, sealed buildings), GetawayRoom
-  tycoon/              the city & cards, share-based property engine, robot player, TycoonRoom (auction clock)
+  sovereign/           hex maps & world generator, rules tables, strategy engine (turn slots, combat, diplomacy), AI tribes, save files, SovereignRoom
+  tycoon/              the India board & cards, share-based property engine, robot player, TycoonRoom (auction clock)
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
+  js/games/            one module per game (sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
 tests/                 unit, fuzz, chaos and end-to-end tests
-docs/                  how-to-play guides to share with friends (Tycoon, Mafia, Getaway, Inkling)
+docs/                  how-to-play guides to share with friends (Sovereign, Tycoon, Mafia, Getaway, Inkling)
 ```
 
 ### Adding a game
@@ -368,7 +412,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-349 tests, including:
+442 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -387,7 +431,12 @@ python3 -m unittest discover -s tests -t .
   guessed it. Getaway plays random heists with people joining and leaving, and checks
   that choices stay secret until everyone has picked. Tycoon plays bot games (buying,
   bidding, floating, trading, people leaving) and checks that every property always adds
-  up to exactly 10 shares and nobody's cash goes negative. Blackjack re-derives
+  up to exactly 10 shares and nobody's cash goes negative. Sovereign plays whole AI
+  games on every map type (teams, Crown and score games, everyone at war) and checks
+  after every turn that no two units share a tile, ships stay at sea, gold never goes
+  negative and fallen tribes hold nothing, plus over-the-wire tests that the fog of
+  war never leaks hidden units or anyone's gold. Its save files are tested for round
+  trips into new rooms and refused when edited, damaged, oversized or zip-bombed. Blackjack re-derives
   every payout from the rules (3:2, insurance, doubles, splits, surrender) and checks
   each player's chips to the exact chip.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and

@@ -666,5 +666,39 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
 
 
+    async def test_sovereign_over_the_wire_keeps_the_fog(self):
+        host = await self.client()
+        await host.send(t="create", game="sovereign", name="Host", settings={"ai": 2, "turn_seconds": 0, "map_size": 3})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        await guest.send(t="tribe", tribe="tidekin")
+        await guest.send(t="rules")
+        await guest.wait(lambda c: any(m["t"] == "event" and m.get("type") == "rules" for m in c.msgs))
+        self.assertFalse(any(m["t"] == "event" and m.get("type") == "rules" for m in host.msgs))
+        await host.send(t="start")
+        await host.wait(lambda c: c.state["match"] and c.state.get("legal"))
+        await guest.wait(lambda c: c.state["match"] and c.state.get("legal"))
+        gm = guest.state["match"]
+        self.assertEqual(gm["players"][gm["me"]]["tribe"], "tidekin")
+        hm = host.state["match"]
+        my_seat = hm["me"]
+        seen = {i for i, ch in enumerate(hm["vis"]) if ch == "1"}
+        for u in hm["units"]:
+            self.assertIn(u["t"], seen)
+            if u["o"] != my_seat:
+                self.assertNotIn("mp", u)
+        self.assertNotIn("gold", gm["players"][my_seat])
+        # move a unit and end both turns: the next round comes round
+        uid, opts = next((k, o) for k, o in hm["mine"]["can"].items() if "mv" in o)
+        await host.send(t="move", unit=uid, to=opts["mv"][0], round=hm["round"])
+        await host.wait(lambda c: any(u["id"] == uid and u["t"] == opts["mv"][0] for u in c.state["match"]["units"]))
+        await host.send(t="endturn", round=hm["round"])
+        await guest.send(t="endturn", round=gm["round"])
+        await host.wait(lambda c: c.state["match"]["round_no"] == 2, timeout=5)
+        self.assertTrue(all(not c.errors() for c in (host, guest)), [c.errors() for c in (host, guest)])
+
+
 if __name__ == "__main__":
     unittest.main()

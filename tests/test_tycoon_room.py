@@ -106,9 +106,9 @@ class Commands(unittest.TestCase):
     def test_leave_and_persist(self):
         r, clock, ps, _ = make(3, turn_seconds=30)
         m = r.match
-        m.props["8"] = {"shares": {ps[2].id: SHARES}, "level": 0, "ctrl": ps[2].id}
+        m.props["9"] = {"shares": {ps[2].id: SHARES}, "level": 0, "ctrl": ps[2].id}
         r.leave(ps[2].id)
-        self.assertEqual(m.props["8"]["shares"], {"bank": SHARES})
+        self.assertEqual(m.props["9"]["shares"], {"bank": SHARES})
         clock2 = FakeClock(clock())
         r2 = Room.from_dict(json.loads(json.dumps(r.to_dict())), clock=clock2, scheduler=clock2)
         r2.restore()
@@ -116,6 +116,26 @@ class Commands(unittest.TestCase):
         self.assertIsNotNone(r2.match._rng)
         clock2.advance(200)
         json.dumps(r2.view_for(ps[0].id))
+
+    def test_game_saved_on_old_board_resets_to_lobby(self):
+        # A save from before the India board (no board id) must not crash the
+        # restored room: it goes back to the lobby with everyone still seated.
+        r, clock, ps, _ = make(3)
+        data = json.loads(json.dumps(r.to_dict()))
+        data["match"].pop("board")
+        clock2 = FakeClock(clock())
+        r2 = Room.from_dict(data, clock=clock2, scheduler=clock2)
+        r2.restore()
+        self.assertIsNone(r2.match)
+        self.assertEqual(r2.status, "lobby")
+        self.assertEqual(len(r2.players), 3)
+        self.assertTrue(any("board was updated" in e["text"] for e in r2.log))
+        clock2.advance(60)
+        json.dumps(r2.view_for(ps[0].id))
+        for p in r2.players.values():
+            p.connected = True  # everyone comes back
+        r2.start(r2.host_id)
+        self.assertEqual(r2.status, "playing")
 
     def test_full_game_with_a_round_limit(self):
         r, clock, ps, _ = make(3, turn_seconds=5, rounds=3)

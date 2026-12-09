@@ -1,4 +1,4 @@
-"""Tycoon: a property-trading game where every property is a company with shares.
+"""Tycoon (India edition): a property-trading game where every property is a company with shares.
 
 The loop is the classic roll-and-move: buy what you land on (or send it to
 auction), collect rent, build, trade. The twist is ownership:
@@ -10,9 +10,9 @@ auction), collect rent, build, trade. The twist is ownership:
   (open or blind; they always sell to the top bid), sell shares to the bank at
   half their value, or trade them.
 * **Shares the bank holds** can be bought back by anyone at full value (half
-  price while you're on Market Day).
+  price while you're at Sunday Bazaar).
 * **Control.** The player with the most shares of a property controls it
-  (that's what metro and utility rents count). A district (colour group) gets
+  (that's what station and utility rents count). A state (colour group) gets
   a **Chair** once every lot in it is owned and one player holds more than half
   of all its shares. The Chair alone can build — and buildings raise the rent
   every shareholder of that lot collects.
@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import random
 
-from .board import (AUDIT_FINE, AUDIT_SPACE, BUYABLE, DECKS, DIVIDEND_PER_SHARE, GROUP_LOTS, GROUPS, LEVEL_MULT,
+from .board import (AUDIT_FINE, AUDIT_SPACE, BOARD_ID, BUYABLE, CURRENCY, DECK_NAMES, DECKS, DIVIDEND_PER_SHARE, GROUP_LOTS, GROUPS, LEVEL_MULT,
                     MARKET_SPACE, MAX_LEVEL, METRO_RENT, METROS, N_SPACES, PROPS, SALARY, SHARES, SPACES,
                     START_CASH, TAX_MIN, TAX_RATE, UTILITIES, UTILITY_MULT, bank_buyback, base_rent, build_cost,
                     share_price)
@@ -43,7 +43,7 @@ class TycoonError(Exception):
 
 
 def money(n: int) -> str:
-    return f"-${-n:,}" if n < 0 else f"${n:,}"
+    return f"-{CURRENCY}{-n:,}" if n < 0 else f"{CURRENCY}{n:,}"
 
 
 class Game:
@@ -61,7 +61,7 @@ class Game:
         self.card_n = 0
         self.debt: dict | None = None  # {"amount", "to": {holder: amount}, "reason"}
         self.pending_buy: int | None = None
-        self.market = False  # landed on Market Day this turn: bank shares at half price
+        self.market = False  # Sunday Bazaar this turn: bank shares at half price
         self.auction: dict | None = None
         self.auction_n = 0
         self.last_auction: dict | None = None
@@ -93,7 +93,7 @@ class Game:
             pile = [c["id"] for c in cards]
             rng.shuffle(pile)
             g.decks[deck] = pile
-        g._say(f"🏙️ The city is open for business — {money(cash)} each, salary {money(SALARY)}", kind="system")
+        g._say(f"🇮🇳 Tycoon India is open for business — {money(cash)} each, salary {money(SALARY)}", kind="system")
         return g
 
     # ------------------------------------------------------------ queries
@@ -308,19 +308,19 @@ class Game:
             amt = n * DIVIDEND_PER_SHARE
             p["cash"] += amt
             if n:
-                self._say(f"cashes a dividend at the Stock Exchange: {n} shares × ${DIVIDEND_PER_SHARE} = {money(amt)}",
+                self._say(f"cashes a dividend on Dalal Street: {n} shares × {money(DIVIDEND_PER_SHARE)} = {money(amt)}",
                           pid=pid, kind="win")
             else:
-                self._say("visits the Stock Exchange — no shares, no dividend", pid=pid, kind="system")
+                self._say("walks down Dalal Street — no shares, no dividend", pid=pid, kind="system")
         elif kind == "tax":
             amt = max(TAX_MIN, int(p["cash"] * TAX_RATE))
-            self._say(f"pays {money(amt)} at the Tax Office", pid=pid, kind="rent")
-            self._charge(pid, {BANK: amt}, "the Tax Office")
+            self._say(f"pays {money(amt)} at the GST Office", pid=pid, kind="rent")
+            self._charge(pid, {BANK: amt}, "GST")
         elif kind == "market":
             self.market = True
-            self._say("hits Market Day — bank-held shares are half price this turn", pid=pid, kind="system")
+            self._say("hits Sunday Bazaar — bank-held shares are half price this turn", pid=pid, kind="system")
         elif kind == "busted":
-            self._say("is Busted! Off to Audit", pid=pid, kind="warn")
+            self._say("gets an Income Tax raid! Off to Audit", pid=pid, kind="warn")
             self._send_to_audit(pid)
 
     def _rent_split(self, idx, rent, payer) -> dict:
@@ -460,7 +460,7 @@ class Game:
             pile.append(cid)
         self.card_n += 1
         self.card = {"deck": deck, "id": cid, "text": card["text"], "n": self.card_n, "pid": pid}
-        self._say(f"draws {'Headlines' if deck == 'headline' else 'Fortune'}: {card['text']}", pid=pid, kind="card")
+        self._say(f"draws {DECK_NAMES[deck]}: {card['text']}", pid=pid, kind="card")
         self._apply(pid, card, rng, depth)
 
     def _apply(self, pid, card, rng, depth) -> None:
@@ -482,9 +482,28 @@ class Game:
             for q in self.active():
                 self.players[q]["cash"] += self.shares_of(q) * card["n"]
         elif do == "per_share":
-            amt = self.shares_of(pid) * -card["n"]
-            if amt:
-                self._charge(pid, {BANK: amt}, "the card")
+            amt = self.shares_of(pid) * card["n"]
+            if amt > 0:
+                p["cash"] += amt
+            elif amt < 0:
+                self._charge(pid, {BANK: -amt}, "the card")
+        elif do == "per_control":
+            n = sum(1 for pr in self.props.values() if pr["ctrl"] == pid)
+            p["cash"] += n * card["n"]
+        elif do == "chair_bonus":
+            n = sum(1 for g in GROUP_LOTS if self.chair(g) == pid)
+            p["cash"] += n * card["n"]
+        elif do == "market":
+            if pid == self.current:
+                self.market = True
+        elif do == "sebi":
+            mine = [int(k) for k, pr in self.props.items() if pr["shares"].get(pid)]
+            if mine:
+                i = max(mine, key=lambda i: (self.value(i), i))
+                self._move_shares(i, pid, BANK, 1)
+                p["cash"] += bank_buyback(SPACES[i]["price"])
+                self._say(f"sells 1 share of {SPACES[i]['name']} to the bank (+{money(bank_buyback(SPACES[i]['price']))})",
+                          pid=pid, kind="system")
         elif do == "per_district":
             n = sum(1 for g, lots in GROUP_LOTS.items() if any(self.held(pid, i) for i in lots))
             p["cash"] += n * card["n"]
@@ -566,7 +585,7 @@ class Game:
         self._bump()
 
     def _liquidate(self, pid, need) -> None:
-        """Raise cash automatically: tear down buildings in districts they chair,
+        """Raise cash automatically: tear down buildings in states they chair,
         then sell shares to the bank, cheapest properties first."""
         p = self.players[pid]
         for g in sorted(GROUP_LOTS, key=lambda g: -len(GROUP_LOTS[g])):
@@ -616,7 +635,7 @@ class Game:
         pr = self._need_prop(idx)
         sp = SPACES[idx]
         if sp["kind"] != "lot":
-            raise TycoonError("You can only build on district lots")
+            raise TycoonError("You can only build in cities")
         if self.chair(sp["group"]) != pid:
             raise TycoonError(f"Only the Chair of {GROUPS[sp['group']]['name']} can build — hold over half its shares")
         if pr["level"] >= MAX_LEVEL:
@@ -637,7 +656,7 @@ class Game:
         if sp["kind"] != "lot" or pr["level"] == 0:
             raise TycoonError("Nothing built there")
         if self.chair(sp["group"]) != pid:
-            raise TycoonError("Only the district's Chair can sell its buildings")
+            raise TycoonError("Only the state's Chair can sell its buildings")
         refund = build_cost(sp["price"]) // 2
         pr["level"] -= 1
         p["cash"] += refund
@@ -1078,10 +1097,12 @@ class Game:
                "round_no", "rounds", "out", "winners", "winner", "round", "seq")
 
     def to_dict(self) -> dict:
-        return {k: getattr(self, k) for k in self._FIELDS}
+        return {"board": BOARD_ID, **{k: getattr(self, k) for k in self._FIELDS}}
 
     @classmethod
     def from_dict(cls, data: dict) -> "Game":
+        if data.get("board") != BOARD_ID:
+            raise TycoonError("That game was saved on a different board")
         g = cls()
         for k in cls._FIELDS:
             if k in data:

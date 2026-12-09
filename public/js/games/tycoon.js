@@ -1,21 +1,21 @@
 // Tycoon: roll, buy, build — and every property is 10 shares. Rent is paid out
-// to shareholders, districts get a Chair (over half the shares) who can build,
+// to shareholders, states get a Chair (over half the shares) who can build,
 // and anything can be auctioned (open or blind) or traded share by share.
 import { $, esc, hue, initials, setHTML, dieHTML } from '../util.js';
 import { sfx } from '../sound.js';
 import { matchHostButtons, plural } from '../match.js';
 
 const COLORS = ['#ff6b6b', '#4dabf7', '#51cf66', '#fcc419', '#cc5de8', '#ff922b', '#20c997', '#f06595'];
-const ICON = { go: '💵', card: '❔', metro: '🚇', utility: '⚡', exchange: '📈', audit: '🔍', market: '🛍️', tax: '🧾', busted: '🚓' };
-const UTIL_ICON = { 'Power Grid': '⚡', 'Data Center': '🖥️' };
-const CARD_ICON = { headline: '📰', fortune: '🍀' };
-const $m = (n) => `${n < 0 ? '-' : ''}$${Math.abs(Number(n || 0)).toLocaleString('en-US')}`;
+const ICON = { go: '💵', card: '❔', metro: '🚉', utility: '⚡', exchange: '📈', audit: '🔍', market: '🛍️', tax: '🧾', busted: '🚨' };
+const UTIL_ICON = { 'Power Grid': '⚡', 'Jal Board': '🚰' };
+const CARD_ICON = { headline: '📰', fortune: '🔮' };
+const $m = (n) => `${n < 0 ? '-' : ''}₹${Math.abs(Number(n || 0)).toLocaleString('en-IN')}`;
 
 export const meta = {
   id: 'tycoon',
   title: 'Tycoon',
   icon: '🏙️',
-  blurb: 'Buy the city — or just a piece of it. Every property is 10 shares: rent pays out as dividends, districts get a Chair, and anything can be auctioned or traded.',
+  blurb: 'India edition: buy Mumbai, Bengaluru, Kolkata — or just a slice of them. Every city is 10 shares, rent pays out as dividends, states get a Chair, and anything can be auctioned or traded.',
   players: '2–8 players',
   minPlayers: 2,
   startLabel: 'Open the city',
@@ -25,7 +25,7 @@ export const meta = {
   fields: [
     { key: 'rounds', label: 'Game length', type: 'select', def: 30, options: [[15, '15 rounds (≈45 min)'], [20, '20 rounds'], [30, '30 rounds (≈1½ h)'], [45, '45 rounds'], [60, '60 rounds'], [0, 'Until one tycoon is left']] },
     { key: 'turn_seconds', label: 'Turn timer', type: 'select', def: 60, options: [[30, '30 sec'], [60, '1 min'], [90, '90 sec'], [120, '2 min'], [0, 'No limit']] },
-    { key: 'start_cash', label: 'Starting cash', type: 'select', def: 1500, more: true, options: [[1000, '$1,000'], [1500, '$1,500'], [2000, '$2,000'], [3000, '$3,000']] },
+    { key: 'start_cash', label: 'Starting cash', type: 'select', def: 1500, more: true, options: [[1000, '₹1,000'], [1500, '₹1,500'], [2000, '₹2,000'], [3000, '₹3,000']] },
   ],
   validate() { return null; },
 };
@@ -121,16 +121,16 @@ function groupLots(g) {
   return board().spaces.map((s, i) => (s.g === g ? i : -1)).filter((i) => i >= 0);
 }
 function cellPos(i) {
-  if (i <= 9) return [0, i];
-  if (i <= 18) return [i - 9, 9];
-  if (i <= 27) return [9, 9 - (i - 18)];
-  return [9 - (i - 27), 0];
+  if (i <= 10) return [0, i];
+  if (i <= 20) return [i - 10, 10];
+  if (i <= 30) return [10, 10 - (i - 20)];
+  return [10 - (i - 30), 0];
 }
 function sideOf(i) {
-  if (i % 9 === 0) return 'corner';
-  if (i < 9) return 'top';
-  if (i < 18) return 'right';
-  if (i < 27) return 'bottom';
+  if (i % 10 === 0) return 'corner';
+  if (i < 10) return 'top';
+  if (i < 20) return 'right';
+  if (i < 30) return 'bottom';
   return 'left';
 }
 function shareBar(pr, big = false) {
@@ -210,10 +210,13 @@ function renderPills(st) {
   $('#ty-pill2').textContent = mine ? `${$m(mine.cash)} · worth ${$m(mine.worth)}` : `${$m(st.room.settings.start_cash)} to start`;
 }
 
+// longest word in a space name, so long names shrink to fit their cell
+const nameLen = (n) => Math.max(6, ...n.split(/\s+/).map((w) => w.length));
+
 function buildBoard() {
   const el = $('#ty-board');
   let html = '';
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 40; i++) {
     const [r, c] = cellPos(i);
     html += `<div class="ty-cell s-${sideOf(i)}" id="ty-c${i}" data-g="cell" data-i="${i}" style="grid-row:${r + 1};grid-column:${c + 1}"></div>`;
   }
@@ -231,15 +234,15 @@ function cellHTML(st, i) {
   const icon = s.k === 'utility' ? (UTIL_ICON[s.n] || '⚡') : s.k === 'card' ? CARD_ICON[s.d] : ICON[s.k] || '';
   const sub = pr ? shareBar(pr) : s.p ? `<span class="cp">${$m(s.p)}</span>` : '';
   const lvl = pr && pr.level ? `<span class="lvl">${pr.level === 5 ? '🏙️' : '🏠'.repeat(pr.level)}</span>` : '';
-  const toks = m.players.filter((p) => p.pos === i && !p.bankrupt).map((p) => `<span class="tok${p.id === m.turn ? ' on' : ''}${p.audit && i === 9 ? ' held' : ''}" style="--c:${colorOf(p.id)}" title="${esc(nm(p.id))}">${esc(initials(nm(p.id))[0])}</span>`).join('');
+  const toks = m.players.filter((p) => p.pos === i && !p.bankrupt).map((p) => `<span class="tok${p.id === m.turn ? ' on' : ''}${p.audit && i === board().audit ? ' held' : ''}" style="--c:${colorOf(p.id)}" title="${esc(nm(p.id))}">${esc(initials(nm(p.id))[0])}</span>`).join('');
   const band = gcol ? `<div class="band" style="--gc:${gcol}"></div>` : '';
-  const chair = s.g != null && m.chairs[String(s.g)] ? '<span class="crown" title="This district has a Chair">♛</span>' : '';
-  return `${band}<div class="cin">${icon ? `<span class="ci">${icon}</span>` : ''}<span class="cn">${esc(s.n)}</span>${chair}${lvl}${sub}</div><div class="toks">${toks}</div>`;
+  const chair = s.g != null && m.chairs[String(s.g)] ? '<span class="crown" title="This state has a Chair">♛</span>' : '';
+  return `${band}<div class="cin">${icon ? `<span class="ci">${icon}</span>` : ''}<span class="cn" style="--len:${nameLen(s.n)}">${esc(s.n)}</span>${chair}${lvl}${sub}</div><div class="toks">${toks}</div>`;
 }
 
 function renderBoard(st) {
   const m = live(st);
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 40; i++) {
     const el = $(`#ty-c${i}`);
     if (!el) continue;
     if (!m) {
@@ -247,7 +250,7 @@ function renderBoard(st) {
       const s = B?.spaces[i];
       const band = s && s.g != null ? `<div class="band" style="--gc:${B.groups[s.g].color}"></div>` : '';
       const icon = s ? (s.k === 'utility' ? (UTIL_ICON[s.n] || '⚡') : s.k === 'card' ? CARD_ICON[s.d] : ICON[s.k] || '') : '';
-      setHTML(el, s ? `${band}<div class="cin">${icon ? `<span class="ci">${icon}</span>` : ''}<span class="cn">${esc(s.n)}</span>${s.p ? `<span class="cp">${$m(s.p)}</span>` : ''}</div>` : '');
+      setHTML(el, s ? `${band}<div class="cin">${icon ? `<span class="ci">${icon}</span>` : ''}<span class="cn" style="--len:${nameLen(s.n)}">${esc(s.n)}</span>${s.p ? `<span class="cp">${$m(s.p)}</span>` : ''}</div>` : '');
       el.className = `ty-cell s-${sideOf(i)} lobby`;
       continue;
     }
@@ -262,10 +265,10 @@ function renderCenter(st) {
   const el = $('#ty-center');
   let html = '';
   if (!m) {
-    html = `<div class="ty-logo">TYCOON</div>${ctx.lobbyBox(st)}
+    html = `<div class="ty-logo">TYCOON <span>INDIA</span></div>${ctx.lobbyBox(st)}
       <ul class="ty-how">
         <li><b>Every property is 10 shares.</b> Rent is paid out to everyone who holds them.</li>
-        <li><b>Own over half a district's shares</b> and you're its Chair — only the Chair builds.</li>
+        <li><b>Own over half a state's shares</b> and you're its Chair — only the Chair builds.</li>
         <li><b>Pass on a property</b> and it goes to auction — open or blind, your call. Float your own shares any time on your turn.</li>
       </ul>`;
   } else {
@@ -281,7 +284,7 @@ function renderCenter(st) {
       const flash = D.flash && Date.now() - D.flash.at < 5000 ? D.flash.result : null;
       if (flash) body += resultHTML(flash);
       if (m.card && D.cardShow === m.card.n) {
-        body += `<div class="ty-card d-${m.card.deck}"><div class="ck">${CARD_ICON[m.card.deck]} ${m.card.deck === 'headline' ? 'Headlines' : 'Fortune'} · ${esc(nm(m.card.pid))}</div><div class="ct">${esc(m.card.text)}</div></div>`;
+        body += `<div class="ty-card d-${m.card.deck}"><div class="ck">${CARD_ICON[m.card.deck]} ${(board().decks || {})[m.card.deck] || ''} · ${esc(nm(m.card.pid))}</div><div class="ct">${esc(m.card.text)}</div></div>`;
       }
       if (m.phase === 'buy' && m.pending_buy != null) {
         const s = space(m.pending_buy);
@@ -291,7 +294,7 @@ function renderCenter(st) {
       }
     }
     const turnLine = m.phase === 'over' || m.auction ? '' : `<div class="ty-turn"><span class="tok" style="--c:${colorOf(m.turn)}"></span><span>${m.turn === st.me ? '<b>Your turn</b>' : `<b>${esc(turnName)}</b>'s turn`}${m.again ? ' · rolled doubles' : ''}</span><span class="timer-text" id="ty-timer"></span></div>`;
-    html = `<div class="ty-logo">TYCOON</div>${turnLine}${dice}<div class="ty-feed">${body}</div>`;
+    html = `<div class="ty-logo">TYCOON <span>INDIA</span></div>${turnLine}${dice}<div class="ty-feed">${body}</div>`;
   }
   setHTML(el, html);
   ctx.tick();
@@ -388,7 +391,7 @@ function portfolioHTML(st) {
     return propLine(st, i, `<span class="lh">${n}/10</span><span class="lval">${$m(val)}</span>`);
   }).join('');
   const chairs = Object.entries(m.chairs).filter(([, c]) => c === st.me).map(([g]) => board().groups[g].name);
-  return `${chairs.length ? `<div class="ty-note">♛ You chair <b>${chairs.map(esc).join(', ')}</b> — tap a lot there to build.</div>` : '<div class="ty-note">Hold over half of a district\'s shares to become its Chair and build.</div>'}
+  return `${chairs.length ? `<div class="ty-note">♛ You chair <b>${chairs.map(esc).join(', ')}</b> — tap a city there to build.</div>` : '<div class="ty-note">Hold over half of a state\'s shares to become its Chair and build.</div>'}
     <div class="ty-lines">${rows}</div><div class="ty-note zero">Tap a property for details, building, selling and floating shares.</div>`;
 }
 
@@ -405,7 +408,7 @@ function marketHTML(st) {
     const btn = canBuy ? `<button class="btn small" data-g="buybank" data-i="${i}" data-n="1" ${me(st).cash < each ? 'disabled' : ''}>Buy 1 · ${$m(each)}</button>${n > 1 ? `<button class="btn small ghost" data-g="buybank" data-i="${i}" data-n="${n}" ${me(st).cash < each * n ? 'disabled' : ''}>All ${n}</button>` : ''}` : '';
     return propLine(st, i, `<span class="lh">${n} for sale</span><span class="lb">${btn}</span>`);
   }).join('');
-  return `<div class="ty-note">${half ? '🛍️ <b>Market Day:</b> bank shares are half price for you this turn.' : 'Shares the bank holds — buy them on your turn at face value (half price on Market Day).'}</div><div class="ty-lines">${rows}</div>`;
+  return `<div class="ty-note">${half ? '🛍️ <b>Sunday Bazaar:</b> bank shares are half price for you this turn.' : 'Shares the bank holds — buy them on your turn at face value (half price after landing on Sunday Bazaar).'}</div><div class="ty-lines">${rows}</div>`;
 }
 
 function sideText(side) {
@@ -501,8 +504,8 @@ function renderBid(st) {
     D.bidFor = a.id;
     const start = a.mode === 'open' ? (a.high ? a.high.amount + 10 : Math.max(1, Math.floor(space(a.prop).sp * a.shares / 2))) : '';
     box.innerHTML = a.mode === 'open'
-      ? `<div class="ty-quick" id="ty-quick"></div><div class="ty-bidrow"><span class="cur">$</span><input id="ty-bidin" type="number" inputmode="numeric" min="1" value="${start}"><button class="btn primary" data-g="bid">Bid</button><button class="btn ghost" data-g="fold">Fold</button></div>`
-      : `<div class="ty-bidrow"><span class="cur">$</span><input id="ty-bidin" type="number" inputmode="numeric" min="0" placeholder="Your sealed bid"><button class="btn primary" data-g="bid">Seal bid</button><button class="btn ghost" data-g="fold">Pass</button></div>`;
+      ? `<div class="ty-quick" id="ty-quick"></div><div class="ty-bidrow"><span class="cur">₹</span><input id="ty-bidin" type="number" inputmode="numeric" min="1" value="${start}"><button class="btn primary" data-g="bid">Bid</button><button class="btn ghost" data-g="fold">Fold</button></div>`
+      : `<div class="ty-bidrow"><span class="cur">₹</span><input id="ty-bidin" type="number" inputmode="numeric" min="0" placeholder="Your sealed bid"><button class="btn primary" data-g="bid">Seal bid</button><button class="btn ghost" data-g="fold">Pass</button></div>`;
   }
   if (a.mode === 'open') {
     const base = a.high ? a.high.amount : 0;
@@ -547,16 +550,16 @@ function propDetailHTML(st, i) {
   const pr = prop(i);
   const B = board();
   const gcol = s.g != null ? B.groups[s.g].color : '#56606e';
-  const head = `<div class="ty-sh" style="--gc:${gcol}"><div><div class="k">${s.g != null ? esc(B.groups[s.g].name) : { metro: 'Metro line', utility: 'Utility' }[s.k] || ''}</div><div class="n">${esc(s.n)}</div></div><button class="icon-btn" data-g="close">✕</button></div>`;
+  const head = `<div class="ty-sh" style="--gc:${gcol}"><div><div class="k">${s.g != null ? esc(B.groups[s.g].name) : { metro: 'Railway station', utility: 'Utility' }[s.k] || ''}</div><div class="n">${esc(s.n)}</div></div><button class="icon-btn" data-g="close">✕</button></div>`;
   if (!s.p) {
     const what = {
       go: `Collect ${$m(B.salary)} every time you pass or land here.`,
-      card: s.d === 'headline' ? 'Draw a Headlines card: market news that moves money around the whole table.' : 'Draw a Fortune card: your personal luck, good or bad.',
-      exchange: 'Dividend day: collect $2 for every share you hold.',
-      tax: 'Pay 10% of your cash (at least $20).',
-      market: 'Market Day: bank-held shares are half price for you this turn.',
+      card: s.d === 'headline' ? 'Draw a Breaking News card: budgets, markets and the nation — money moves around the whole table.' : 'Draw a Kismat card: your own luck, good or bad.',
+      exchange: `Dalal Street pays a dividend: collect ${$m(2)} for every share you hold.`,
+      tax: `GST Office: pay 10% of your cash (at least ${$m(20)}).`,
+      market: 'Sunday Bazaar: bank-held shares are half price for you this turn.',
       audit: `Just visiting — unless you're under Audit. To leave: roll doubles, pay ${$m(B.fine)}, or use a pass. After three failed rolls you pay and go.`,
-      busted: 'Busted! Go straight to Audit (no salary).',
+      busted: 'Income Tax Raid! Go straight to Audit (no salary).',
     }[s.k] || '';
     return `${head}<p class="ty-p">${what}</p>`;
   }
@@ -571,7 +574,7 @@ function propDetailHTML(st, i) {
   if (s.k === 'lot') {
     const lvl = pr ? pr.level : -1;
     const chair = m.chairs[String(s.g)];
-    const labels = ['Base rent', 'District has a Chair', '1 house', '2 houses', '3 houses', '4 houses', 'Tower'];
+    const labels = ['Base rent', 'State has a Chair', '1 house', '2 houses', '3 houses', '4 houses', 'Tower'];
     const cur = pr ? (lvl > 0 ? lvl + 1 : chair ? 1 : 0) : -1;
     rent = `<table class="ty-rent">${s.r.map((v, k) => `<tr class="${k === cur ? 'cur' : ''}"><td>${labels[k]}</td><td>${$m(v)}</td></tr>`).join('')}</table><div class="ty-note zero">Each building costs ${$m(s.b)} (sells back for ${$m(s.b / 2)}).</div>`;
     const lots = groupLots(s.g);
@@ -580,11 +583,11 @@ function propDetailHTML(st, i) {
     const need = lots.length * 5 + 1;
     const allOwned = lots.every((j) => prop(j));
     const stake = Object.entries(totals).sort((a, b) => b[1] - a[1]).map(([h, n]) => `${esc(nm(h))} ${n}/${lots.length * 10}`).join(' · ');
-    rent += `<div class="ty-district"><b>${esc(B.groups[s.g].name)}</b> — ${chair ? `♛ Chair: <b>${esc(nm(chair))}</b>` : allOwned ? `no Chair yet: someone needs ${need} of ${lots.length * 10} shares` : 'not every lot is owned yet'}${stake ? `<div class="zero">${stake}</div>` : ''}</div>`;
+    rent += `<div class="ty-district"><b>${esc(B.groups[s.g].name)}</b> — ${chair ? `♛ Chair: <b>${esc(nm(chair))}</b>` : allOwned ? `no Chair yet: someone needs ${need} of ${lots.length * 10} shares` : 'not every city is owned yet'}${stake ? `<div class="zero">${stake}</div>` : ''}</div>`;
   } else if (s.k === 'metro') {
-    rent = `<table class="ty-rent">${B.metro.map((v, k) => `<tr><td>Controller runs ${k + 1} line${k ? 's' : ''}</td><td>${$m(v)}</td></tr>`).join('')}</table>`;
+    rent = `<table class="ty-rent">${B.metro.map((v, k) => `<tr><td>Controller holds ${k + 1} station${k ? 's' : ''}</td><td>${$m(v)}</td></tr>`).join('')}</table>`;
   } else {
-    rent = `<table class="ty-rent"><tr><td>Dice total ×</td><td>${B.utility[0]}</td></tr><tr><td>…if one player controls both utilities</td><td>× ${B.utility[1]}</td></tr></table>`;
+    rent = `<table class="ty-rent"><tr><td>Dice total ×</td><td>${B.utility[0]}</td></tr><tr><td>…if one player controls Power Grid and Jal Board</td><td>× ${B.utility[1]}</td></tr></table>`;
   }
   // actions
   const acts = [];
@@ -633,7 +636,7 @@ function sideEditor(st, who, side, key) {
   }).join('') || '<div class="zero">No shares</div>';
   const passes = p.passes ? `<label class="ty-cashin">Audit passes <input type="number" min="0" max="${p.passes}" data-side="${key}" data-f="passes" value="${side.passes || 0}"></label>` : '';
   return `<div class="ty-tcol"><div class="th">${key === 'give' ? 'You give' : `${esc(nm(who))} gives`}</div>
-    <label class="ty-cashin">Cash <span>$</span><input type="number" min="0" max="${p.cash}" data-side="${key}" data-f="cash" value="${side.cash || ''}" placeholder="0"><small class="zero">of ${$m(p.cash)}</small></label>
+    <label class="ty-cashin">Cash <span>₹</span><input type="number" min="0" max="${p.cash}" data-side="${key}" data-f="cash" value="${side.cash || ''}" placeholder="0"><small class="zero">of ${$m(p.cash)}</small></label>
     ${passes}<div class="ty-tlist">${rows}</div></div>`;
 }
 
@@ -689,8 +692,8 @@ export function layout() {
   const size = Math.max(280, Math.floor(Math.min(box.clientWidth, box.clientHeight)));
   b.style.width = `${size}px`;
   b.style.height = `${size}px`;
-  b.classList.toggle('small', size < 560);
-  b.classList.toggle('tiny', size < 420);
+  b.classList.toggle('small', size < 620);
+  b.classList.toggle('tiny', size < 460);
 }
 
 // ===================================================================== input
