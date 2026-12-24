@@ -258,7 +258,7 @@ button, input, select { font: inherit; color: inherit; }
 .tag.bet, .tag.raise { background: #3d2c0c; color: var(--gold); border-color: #6b4e16; }
 .tag.all-in { background: #4a1219; color: #ffd1d5; border-color: #8a2632; }
 .tag.win { background: linear-gradient(180deg, #ffd477, var(--gold2)); color: #2a1d05; border-color: #b8871f; }
-.tag.sb, .tag.bb { color: var(--muted); }
+.tag.blind { color: var(--muted); }
 .seat.turn .pod { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(244,196,90,.22), 0 6px 22px rgba(244,196,90,.25); }
 .seat.folded .pod, .seat.out .pod { opacity: .5; }
 .seat.folded .seat-cards { opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .3s; }
@@ -325,6 +325,8 @@ button, input, select { font: inherit; color: inherit; }
 .pre label.on { border-color: var(--gold2); background: #2b2412; color: var(--gold); }
 .pre input { display: none; }
 .raise-panel { background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; padding: 10px; display: grid; gap: 10px; animation: slideUp .18s ease; }
+.raise-hint { font-size: 13px; color: var(--muted); text-align: center; }
+.raise-hint b { color: var(--gold); }
 .presets { display: flex; gap: 6px; flex-wrap: wrap; }
 .presets .btn { flex: 1 1 auto; }
 .raise-row { display: flex; gap: 10px; align-items: center; }

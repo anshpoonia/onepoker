@@ -5,15 +5,15 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 
 **Games**
 
-- **Sovereign**: hex-map strategy for long nights, for 1–8 players plus AI tribes.
-  Pick one of 8 tribes (each with its own start, ability and unique unit), capture
-  villages, grow cities, climb a 30-tech tree, race for world wonders and declare wars.
-  Tribes at peace move at the same time, so big games stay fast; tribes at war take
-  turns. Win by conquest, by holding the Crown, or on score. Map size from Tiny to
-  Massive. Save a long game to a file and pick it up later in any room.
-  **[How to play Sovereign →](docs/sovereign.md)**
-- **Texas Hold'em**: no-limit poker with play chips. Blinds and heads-up rules,
-  min-raise and short all-in rules, side pots, split pots, rebuys, rising blinds.
+- **Sovereign**: an original strategy game where the map is a clock. Worlds circle a dying
+  star in 3D, and you score when yours line up. Every round everyone secretly picks two
+  of five commands, then the whole table's plans play out at once. The future sky is
+  visible to all, there are no dice, and every so often the star swallows an orbit.
+  1–6 players plus AI Houses, 8 Houses with their own powers, trading, secret goals, and
+  save files. **[How to play Sovereign →](docs/sovereign.md)**
+- **Texas Hold'em**: no-limit poker with play chips. Blinds (the big blind is always
+  double the small blind) and heads-up rules, min-raise and short all-in rules, side
+  pots, split pots, showdown order with mucking, rebuys, rising blinds.
 - **Tycoon: India edition**: a property-trading game for 2–8 players with a
   stock-market twist. Buy cities from Margao to Mumbai. Every city is 10 shares, rent
   is paid out like a dividend, and a state's majority holder is its Chair (the only one
@@ -48,7 +48,8 @@ code and chat carry over.
 
 **Under the hood**
 
-- **Zero dependencies.** Pure Python standard library server + vanilla JS client.
+- **Zero dependencies.** Nothing to install: a pure Python standard library server + vanilla JS client
+  (Sovereign's 3D view uses a copy of Three.js that ships in this repo).
 - **Server-authoritative.** Cards and dice live on the server. Each browser only
   ever receives its *own* hole cards or dice, so nobody can peek with dev tools.
 - **Survives real life.** Refresh, lose signal, switch apps: you're put straight back
@@ -116,6 +117,28 @@ Standard no-limit rules. The game ends when one player has all the chips, or whe
 host presses **End game** (a hand in progress is cancelled and bets are returned).
 Final standings show everyone's buy-in, final stack and net.
 
+The rules the table enforces:
+
+- **Blinds:** the host sets the small blind and the big blind is always double. With
+  three or more players the small blind sits left of the button. Heads-up, the button
+  posts the small blind, acts first before the flop and last after it. Short blinds
+  post what they can and are all-in, but the full big blind still has to be called.
+- **Minimum bet and raise:** the smallest bet is the big blind. A raise must add at
+  least as much as the last bet or raise this round. With a 50 big blind, the first
+  raise is to at least 100; after a raise to 100 the next is to at least 150; after a
+  raise to 250 (a raise of 150) the next is to at least 400. The raise box shows the
+  minimum, and the server refuses anything smaller.
+- **Short all-ins:** going all-in for less than a full raise is always allowed, but it
+  doesn't reopen the betting for players who already acted (unless several short
+  all-ins add up to a full raise).
+- **Showdown:** the last player to bet or raise on the river shows first; if the
+  river was checked, the first player left of the button does. After that, a hand that
+  can't beat or tie the best one shown is mucked unseen (you can still show it
+  afterwards). If anyone is all-in, every hand is turned face up.
+- **Pots:** uncalled bets come back, side pots are built for every all-in, and an odd
+  chip in a split pot goes to the winner closest to the left of the button.
+- **Time:** when your timer runs out you check if you can, otherwise you fold.
+
 - **Between hands the table waits** so you can talk the hand over. Everyone taps
   **I'm ready**, and the next hand is dealt once everyone at the table is ready. People
   who are disconnected don't hold it up. The host can **Deal now** at any time, or turn
@@ -132,31 +155,23 @@ Final standings show everyone's buy-in, final stack and net.
 
 Full guide: **[docs/sovereign.md](docs/sovereign.md)**.
 
-- A hex map of land and sea in four world types (Continents, Pangaea, Archipelago,
-  Highlands), six sizes (11×11 to 32×32, or auto-sized to the table), fog of war,
-  villages, ruins, beast lairs and, in Crown games, the Crown in the middle.
-- **8 tribes** with different starting techs, abilities and unique units, and home
-  lands to match.
-- **Cities** level up from harvesting and buildings; each level-up offers a choice of
-  reward (workshop, walls, wider borders, a free Champion…). An army limit grows with
-  your cities.
-- **30 techs** in 6 branches, cheaper once a tribe you've met knows them; **6 world
-  wonders**, each built once in the whole world.
-- **Combat** with terrain, walls, forts, flanking, counter-attacks, zones of control,
-  ranged units, catapults, ships, embarking, promotions and a damage preview before
-  every attack.
-- **Diplomacy:** start at peace; wars, peace and alliances take effect next round;
-  truces; teams. Tribes at peace share a turn slot and move together, while tribes at
-  war alternate, so nobody races anyone to the click.
-- **AI tribes** fill empty seats and take over for anyone who leaves. The game freezes
-  while nobody is connected.
-- **Save and load:** the host downloads the game as a file and loads it into any
-  Sovereign room later. Players claim their old tribes and play on. The file is
-  uploaded in small gzip pieces, then checked (fingerprint, sizes, every field) before
-  it's accepted.
+- **A moving map.** Five orbits turn at different speeds, so links between worlds, and the
+  lines that score, change every round. The timeline shows any future sky, what each line
+  will pay, and how your current plan changes it.
+- **Two of five commands a round:** Harvest, Forge, Sail, Raise, Turn. Commands you rest
+  charge up, and everyone can see everyone's charges.
+- **No luck after the deal.** Battles are arithmetic. A tie destroys both fleets.
+- **The star swells** twice a game and swallows its nearest orbit. The last sky counts double.
+- **Trading** with players, AI Houses and the bank; two public mandates and a secret ambition each.
+- **8 Houses** with one rule-bending power each. **AI Houses** in three strengths fill seats and
+  take over for anyone who leaves. They plan with only what a player can see.
+- **Easy on the server.** It stores plans, plays a round out in milliseconds and sends a few
+  kilobytes. All the 3D, previews and animation run in the browser (WebGL 2, with a flat
+  2D map as a fallback or by choice).
+- **Save and load:** the host downloads the game as a small file and loads it into any
+  Sovereign room later. Every field is checked before it's accepted.
 
-**Keys:** `N`/`Space` next unit · `E` end turn · `Esc` deselect · `Enter` confirm attack
-· arrows pan · `+`/`-` zoom.
+**Keys:** `1`–`5` commands · `←`/`→` look ahead · `Enter` lock in · `Esc` close · `Space` skip the show.
 
 ### Tycoon: India edition
 
@@ -374,14 +389,16 @@ games/
   mafia/               Mafia rules engine, MafiaRoom (roles, private chat channels)
   inkling/             word bank, drawing/guessing engine, InklingRoom (ink stream, hints)
   getaway/             heist engine (shares, shared alarm, sealed buildings), GetawayRoom
-  sovereign/           hex maps & world generator, rules tables, strategy engine (turn slots, combat, diplomacy), AI tribes, save files, SovereignRoom
+  sovereign/           the turning sky, rules tables, simultaneous-round engine, AI Houses, save files, SovereignRoom
   tycoon/              the India board & cards, share-based property engine, robot player, TycoonRoom (auction clock)
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
   js/games/            one module per game (sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
+  js/games/sovereign/  its 3D sky (scene, shaders), 2D fallback, icons, and a mirror of the server's sky maths
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
+  js/vendor/three/     Three.js r180 (MIT licence, included), used only by Sovereign and loaded only when it's opened
 tests/                 unit, fuzz, chaos and end-to-end tests
 docs/                  how-to-play guides to share with friends (Sovereign, Tycoon, Mafia, Getaway, Inkling)
 ```
@@ -412,7 +429,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-442 tests, including:
+455 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -431,12 +448,12 @@ python3 -m unittest discover -s tests -t .
   guessed it. Getaway plays random heists with people joining and leaving, and checks
   that choices stay secret until everyone has picked. Tycoon plays bot games (buying,
   bidding, floating, trading, people leaving) and checks that every property always adds
-  up to exactly 10 shares and nobody's cash goes negative. Sovereign plays whole AI
-  games on every map type (teams, Crown and score games, everyone at war) and checks
-  after every turn that no two units share a tile, ships stay at sea, gold never goes
-  negative and fallen tribes hold nothing, plus over-the-wire tests that the fog of
-  war never leaks hidden units or anyone's gold. Its save files are tested for round
-  trips into new rooms and refused when edited, damaged, oversized or zip-bombed. Blackjack re-derives
+  up to exactly 10 shares and nobody's cash goes negative. Sovereign plays random
+  games at every table size and checks after every round that nobody is knocked out,
+  stocks and charges stay in range and a restart changes nothing; that its AI Houses pick
+  the same plan when hidden fleets and secret ambitions are changed; and that the
+  browser's forecast matches the server's rules exactly. Its save files are tested for
+  round trips into new rooms and refused when edited, damaged, oversized or zip-bombed. Blackjack re-derives
   every payout from the rules (3:2, insurance, doubles, splits, surrender) and checks
   each player's chips to the exact chip.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and

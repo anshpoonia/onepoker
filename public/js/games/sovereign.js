@@ -1,1614 +1,1015 @@
-// Sovereign: a hex-map strategy game. Explore, capture villages, grow cities,
-// research a tech tree and go to war — wars must be declared, and tribes at
-// peace move at the same time. The map is drawn on a canvas (pan, zoom,
-// pinch); panels on the side show whatever is selected, the tech tree and the
-// tribes (diplomacy).
+// Sovereign: a war fought on a clock. Worlds circle a dying star on five
+// orbits that turn every round; you score by holding worlds at the moment they
+// line up. Everyone picks two commands in secret, then the round plays out.
+//
+// The server only judges and remembers. The 3D sky (sovereign/scene.js, loaded
+// the first time it's needed), every preview and every forecast
+// (sovereign/sky.js) are worked out right here in the browser.
 import { $, esc, setHTML, storage } from '../util.js';
 import { sfx } from '../sound.js';
 import { matchHostButtons, plural } from '../match.js';
-
-const SQ3 = Math.sqrt(3);
-const COLORS = ['#e8504a', '#3d8bfd', '#3fbf6f', '#f2c230', '#a35cf0', '#ff8c2e', '#1fc7c2', '#ec5fa8'];
-const TERRAIN = { g: '#5b9643', f: '#2e6532', h: '#8b8a52', m: '#77726b', w: '#2d6fae', o: '#19396a' };
-const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-const IMP_ICON = { farm: '🌾', mine: '⛏️', lumber: '🪓', trade: '🐪', mill: '⚙️', sawmill: '🪚', forge: '🔥', market: '🏪', temple: '🏛️', harbor: '⚓', fort: '🏯' };
-const WONDER_ICON = { terraces: '🌺', grove: '🌳', citadel: '🏰', bazaar: '🎪', lighthouse: '🗼', hall: '📚' };
-const RES_ICON = { fruit: '🍎', game: '🦌', grain: '🌾', fish: '🐟', ore: '🪨', lux: '💎' };
-const REL = { war: ['⚔️', 'At war'], peace: ['🕊️', 'At peace'], ally: ['🤝', 'Allies'], self: ['', 'You'] };
-const SIZE = { 1: 'Tiny', 2: 'Small', 3: 'Medium', 4: 'Large', 5: 'Huge', 6: 'Massive' };
-const WORLD = ['Continents', 'Pangaea', 'Archipelago', 'Highlands'];
-const VICTORY = ['Conquest', 'Crown', 'Score'];
+import * as sky from './sovereign/sky.js';
+import { SIGIL, CMD, RES, STRUCT, ICON } from './sovereign/art.js';
 
 export const meta = {
   id: 'sovereign',
   title: 'Sovereign',
-  icon: '👑',
-  blurb: 'Hex-map strategy for long nights: pick a tribe, capture villages, grow cities, climb a tech tree and declare war. Peaceful tribes move at the same time.',
-  players: '1–8 players + AI tribes',
+  icon: '🪐',
+  blurb: 'A war on a clock. Worlds circle a dying star, and you score when yours line up. Everyone plots two moves in secret, every future sky is known, and nothing is left to dice.',
+  players: '1–6 players + AI Houses',
   minPlayers: 1,
-  startLabel: 'Begin the age',
+  startLabel: 'Light the star',
   endConfirm: 'End this game now? Nobody gets the win.',
   resetConfirm: null,
-  hostHint: 'Map, tribes and victory apply to the next game; the turn timer changes right away.',
+  hostHint: 'Length and AI Houses apply from the next game; planning time changes right away.',
   fields: [
-    { key: 'ai', label: 'AI tribes', type: 'select', def: 1, options: [[0, 'None'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7']] },
+    { key: 'rounds', label: 'Game length', type: 'select', def: 12, options: [[8, '8 rounds (short)'], [12, '12 rounds'], [16, '16 rounds (long)']] },
+    { key: 'ai', label: 'AI Houses', type: 'select', def: 2, options: [[0, 'None'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']] },
     { key: 'ai_level', label: 'AI strength', type: 'select', def: 1, options: [[0, 'Easy'], [1, 'Normal'], [2, 'Hard']] },
-    { key: 'map_size', label: 'Map size', type: 'select', def: 0, options: [[0, 'Auto (fits the tribes)'], [1, 'Tiny · 11×11'], [2, 'Small · 14×14'], [3, 'Medium · 18×18'], [4, 'Large · 22×22'], [5, 'Huge · 27×27'], [6, 'Massive · 32×32']] },
-    { key: 'map_type', label: 'World', type: 'select', def: 0, options: [[0, 'Continents'], [1, 'Pangaea'], [2, 'Archipelago'], [3, 'Highlands']] },
-    { key: 'victory', label: 'Victory', type: 'select', def: 0, options: [[0, 'Conquest'], [1, 'Crown (hold the centre)'], [2, 'Score after a round limit']] },
-    { key: 'turn_seconds', label: 'Turn timer', type: 'select', def: 120, options: [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min'], [600, '10 min'], [0, 'No limit']] },
-    { key: 'rounds', label: 'Round limit (Score games)', type: 'select', def: 60, more: true, options: [[30, '30 rounds'], [45, '45 rounds'], [60, '60 rounds'], [90, '90 rounds'], [120, '120 rounds']] },
-    { key: 'teams', label: 'Teams', type: 'select', def: 0, more: true, options: [[0, 'Free-for-all'], [2, '2 teams'], [3, '3 teams'], [4, '4 teams']] },
-    { key: 'peace_start', label: 'Start at peace — wars must be declared', type: 'check', def: true, more: true },
-    { key: 'wilds', label: 'Ruins and beast lairs', type: 'check', def: true, more: true },
+    { key: 'turn_seconds', label: 'Planning time', type: 'select', def: 120, options: [[60, '1 min'], [90, '90 sec'], [120, '2 min'], [180, '3 min'], [300, '5 min'], [0, 'No limit']] },
   ],
   validate() { return null; },
 };
 
+const RES_COLOR = { ore: '#ffb057', ice: '#8fe3ff', gas: '#d59bff' };
+const CMD_NAME = { harvest: 'Harvest', forge: 'Forge', sail: 'Sail', raise: 'Raise', turn: 'Turn' };
+const CMD_HINT = {
+  harvest: 'Gather resources from your worlds. The orbit nearest the star pays double.',
+  forge: 'Build ships for 1 ore each. New ships can sail next round.',
+  sail: 'Tap one of your worlds, then a linked world. Fleets land before the heavens turn.',
+  raise: 'Pick a structure, then one of your worlds. A world holds one structure.',
+  turn: 'Push an orbit one extra mark forward or back this round, for everyone.',
+};
+const ORBIT_NAME = ['1st orbit', '2nd orbit', '3rd orbit', '4th orbit', '5th orbit'];
+const LETTERS = 'ABCDEFGHJKLM';
+
 const ROOT_HTML = `
-  <div class="sv-wrap" id="sv-wrap">
-    <div class="sv-mapbox" id="sv-mapbox">
-      <canvas id="sv-canvas" class="sv-canvas"></canvas>
-      <div class="sv-hud" id="sv-hud"></div>
-      <div class="sv-perk hidden" id="sv-perk"></div>
-      <canvas id="sv-mini" class="sv-mini"></canvas>
-      <div class="sv-zoom" id="sv-zoom">
-        <button class="icon-btn" data-g="zin" title="Zoom in">＋</button>
-        <button class="icon-btn" data-g="zout" title="Zoom out">－</button>
-        <button class="icon-btn" data-g="home" title="Back to your capital">⌂</button>
-      </div>
-      <div class="sv-lobby hidden" id="sv-lobby"></div>
-    </div>
-    <aside class="sv-side" id="sv-side">
-      <nav class="sv-tabs" id="sv-tabs"></nav>
-      <div class="sv-pane" id="sv-pane"></div>
-    </aside>
+  <div class="sv" id="sv">
+    <canvas id="sv-sky" aria-label="The star system"></canvas>
+    <div class="sv-tags" id="sv-tags"></div>
+    <div class="sv-notes" id="sv-notes"></div>
+    <div class="sv-caption" id="sv-caption" aria-live="polite"></div>
+    <div class="sv-left"><div class="sv-houses" id="sv-houses"></div><div class="sv-goals" id="sv-goals"></div></div>
+    <aside class="sv-panel hidden" id="sv-panel"></aside>
+    <div class="sv-foot" id="sv-foot"><div class="sv-cast" id="sv-cast"></div><div class="sv-time" id="sv-time"></div></div>
+    <button class="sv-center" id="sv-center" data-g="center" title="Reset the view" aria-label="Reset the view">${ICON.center}</button>
+    <button class="sv-center sv-goalfab" data-g="goals" title="Goals" aria-label="Goals">${ICON.goal}</button>
+    <div class="sv-lobby hidden" id="sv-lobby"></div>
+    <div class="sv-loading" id="sv-loading">Lighting the star…</div>
+    <input type="file" id="sv-file" accept=".json,application/json" hidden>
   </div>`;
-
-const DOCK_HTML = `
-  <div class="dock-inner sv-dock">
-    <div class="dock-status" id="sv-status"></div>
-    <div class="actions" id="sv-actions"></div>
-  </div>`;
-
-const PILLS_HTML = '<span class="pill" id="sv-pill"></span><span class="pill sv-goldpill" id="sv-gold"></span>';
+const PILLS_HTML = '<span class="pill" id="sv-pill"></span><span class="pill warn hidden" id="sv-swell"></span><span class="pill hidden" id="sv-clock"></span>';
 
 let ctx = null;
 let D = null;
-let RULES = null;
+let RULES = storage.get('felt.sv.rules', null); // the server's tables: kept from last time, refreshed on every visit
 
+const blank = () => ({ harvest: [], forge: {}, sail: [], raise: [], turn: [] });
 function fresh() {
   return {
-    st: null, m: null, cam: null, sel: null, target: null, skip: new Set(), skipRound: -1, lastFx: null,
-    anims: [], raf: 0, dpr: 1, cw: 0, ch: 0, ptr: new Map(), drag: null, pinch: null, tab: 'sel', techSel: null,
-    geo: null, unitAt: new Map(), cityAt: new Map(), endArm: 0, hover: -1, wasTurn: false, asked: 0, lobbyTribe: null,
-    upload: null,
+    st: null, m: null, G: null, scene: null, built: null, wasLobby: null, view: 0, panel: null, from: null, kind: null, hover: null, draft: blank(), draftFor: null,
+    playing: null, played: null, shown: null, tags: [], letters: {}, trade: { ore: 0, ice: 0, gas: 0, to: '' }, bank: { give: null, get: null }, seenOffers: new Set(),
+    auto: null, asked: 0, upload: null, skyKey: '', warned: null, choosing: false,
   };
 }
 
-// ===================================================================== shell hooks
+// ============================================================= module lifecycle
 export function mount(c) {
   ctx = c;
   D = fresh();
   c.root.innerHTML = ROOT_HTML;
-  c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  const cv = $('#sv-canvas');
-  cv.addEventListener('pointerdown', onDown);
-  cv.addEventListener('pointermove', onMove);
-  cv.addEventListener('pointerup', onUp);
-  cv.addEventListener('pointercancel', onUp);
-  cv.addEventListener('pointerleave', () => { if (D) { D.hover = -1; } });
-  cv.addEventListener('wheel', onWheel, { passive: false });
-  cv.addEventListener('contextmenu', (e) => e.preventDefault());
-  $('#sv-mini').addEventListener('pointerdown', onMini);
-  c.root.addEventListener('change', (e) => { if (e.target.id === 'sv-file') onFile(e.target); });
-  askRules();
+  $('#sv-file').addEventListener('change', (e) => onFile(e.target));
+  openSky();
 }
 
 export function unmount() {
-  if (D?.raf) cancelAnimationFrame(D.raf);
+  D?.scene?.dispose();
   D = null;
   ctx = null;
 }
 
-export function seatEl(pid) {
-  return document.querySelector(`.sv-chip[data-id="${pid}"]`);
+async function openSky(forceFlat = false) {
+  const mine = D, on = {
+    tap: onTap, frame: onFrame, caption: onCaption, note: onNote, tally: onTally, battle: onBattle,
+    hover(id) { if (D && D.hover !== id) { D.hover = id; const c = $('#sv-sky'); if (c) c.style.cursor = id == null ? 'grab' : 'pointer'; } },
+    lost() { ctx?.toast('The 3D view stopped, so here is the simple one'); reopenSky(true); },
+  };
+  let scene = null;
+  if (!forceFlat && !storage.get('felt.sv.simple', false)) {
+    try {
+      const mod = await import('./sovereign/scene.js');
+      if (D !== mine) return;
+      if (mod.supported()) scene = new mod.Scene($('#sv-sky'), on);
+    } catch (e) { console.warn('Sovereign: no 3D here', e); scene = null; }
+  }
+  if (!scene) {
+    const mod = await import('./sovereign/flat.js');
+    if (D !== mine) return;
+    // a canvas that has tried WebGL can't become a 2D one, so start from a clean one
+    const old = $('#sv-sky'), c = old.cloneNode();
+    old.replaceWith(c);
+    scene = new mod.FlatScene(c, on);
+  }
+  D.scene = scene;
+  $('#sv-loading').classList.add('hidden');
+  D.built = null;
+  layout();
+  if (D.st) { D.skyKey = ''; render(D.st); }
 }
 
-export function title(st) {
-  return st.legal?.kind === 'turn' ? '● Your turn' : null;
+function reopenSky(flat) {
+  if (!D) return;
+  const old = D.scene;
+  D.scene = null;
+  D.playing = null;
+  try { old?.dispose(); } catch { /* already gone */ }
+  const c = $('#sv-sky');
+  c.replaceWith(c.cloneNode());
+  openSky(flat);
 }
 
-function askRules() {
-  if (RULES || !ctx) return;
-  const now = Date.now();
-  if (now - (D?.asked || 0) < 3000) return;
-  D.asked = now;
-  ctx.send({ t: 'rules' });
+export function seatEl(pid) { return document.querySelector(`.sv-house[data-pid="${CSS.escape(pid)}"]`); }
+export function title(st) { return st.legal ? '● Plan your round' : null; }
+
+export function layout() {
+  const s = D?.scene;
+  if (!s) return;
+  s.resize();
+  insets();
+}
+
+const wide = () => $('#sv').clientWidth >= 720;
+function insets() {
+  if (!D?.scene || !$('#sv')) return;
+  const lobby = !live() && (!over() || D.choosing), panel = $('#sv-panel'), open = !panel.classList.contains('hidden');
+  const foot = $('#sv-foot').offsetHeight, w = wide();
+  if (lobby) { D.scene.setInset({ l: 0, r: 0, t: 0, b: 0 }); return; }
+  D.scene.setInset(w
+    ? { l: 208, r: open ? panel.offsetWidth + 12 : 0, t: D.playing ? 46 : 0, b: Math.max(foot, 34) }
+    : { l: 0, r: 0, t: $('.sv-left').offsetHeight + 4, b: Math.max(foot, 26) + (open ? panel.offsetHeight : 0) });
+}
+
+// ============================================================= the state
+const live = () => !!D.m && D.st.room.status === 'playing';
+const over = () => !!D.m && D.m.phase === 'over' && D.st.room.status !== 'playing';
+const planning = () => live() && D.m.phase === 'plan' && D.G && D.m.me >= 0;
+const locked = () => D.m?.me >= 0 && D.m.houses[D.m.me].locked;
+const canPlan = () => planning() && !locked() && !D.st.room.paused;
+const myHouse = () => D.G.houses[D.G.me];
+const color = (s) => RULES.colors[s];
+const houseOf = (h) => RULES.houses[h.house];
+const mine = (w) => w.owner != null && w.owner === D.G.me;
+
+export function onState(st, prev) {
+  D.st = st;
+  const m = st.match, was = D.m;
+  if (RULES && m && m.v !== RULES.v) RULES = null;
+  if (!D.asked || (!RULES && Date.now() - D.asked > 2500)) { D.asked = Date.now(); ctx.send({ t: 'rules' }); }
+  D.m = m;
+  if (!m || !RULES) return;
+  D.G = sky.read(m, RULES);
+  const key = `${st.room.code}:${st.room.game_no}:${m.round_no}`;
+  if (m.phase === 'plan' && D.draftFor !== key) {
+    D.draftFor = key;
+    D.draft = m.plan ? fromPlan(m.plan) : blank();
+    D.view = 0;
+    D.from = D.kind = null;
+    if (['cmd', 'trade'].includes(D.panel?.type)) D.panel = null;
+    if (prev && st.legal && !D.playing) ctx.yourTurn();
+  } else if (m.phase === 'plan') {
+    prune();
+  }
+  if (m.phase === 'plan' && m.me >= 0) {
+    for (const o of m.offers) {
+      if (!D.seenOffers.has(o.id) && o.from !== m.me) { D.seenOffers.add(o.id); if (was) { ctx.toast(`${m.houses[o.from].name} offers ${bundle(o.give)} for ${bundle(o.get)}`); sfx.chip(); } }
+    }
+  }
+  if (!live()) D.panel = D.panel?.type === 'world' || D.panel?.type === 'house' ? D.panel : null;
 }
 
 export function onEvent(e) {
   if (!D) return;
-  if (e.type === 'rules') {
-    RULES = e.rules;
-    if (D.st) render(D.st);
-  } else if (e.type === 'save') {
-    downloadSave(e.file, e.name);
-  }
+  if (e.type === 'rules') { RULES = e.rules; storage.set('felt.sv.rules', RULES); if (D.st) { onState(D.st, null); render(D.st); } } else if (e.type === 'save') downloadSave(e.file, e.name);
+}
+export function onError() {}
+
+const send = (t, extra = {}) => ctx.send({ t, ...(D.m && live() ? { round: D.m.round } : {}), ...extra });
+const bundle = (b) => Object.entries(b).map(([r, n]) => `${n} ${r}`).join(' + ');
+
+// ============================================================= my orders
+function orders(d = D.draft) {
+  const out = [], ships = Object.entries(d.forge).filter(([, n]) => n > 0).map(([w, n]) => [Number(w), n]);
+  if (d.harvest.length) out.push({ c: 'harvest', worlds: [...d.harvest] });
+  if (ships.length) out.push({ c: 'forge', ships });
+  if (d.sail.length) out.push({ c: 'sail', moves: d.sail.map((x) => [...x]) });
+  if (d.raise.length) out.push({ c: 'raise', builds: d.raise.map((x) => [...x]) });
+  if (d.turn.length) out.push({ c: 'turn', orbits: d.turn.map((x) => [...x]) });
+  return out;
 }
 
-// ===================================================================== save & load
+function fromPlan(plan) {
+  const d = blank();
+  for (const c of plan) {
+    if (c.c === 'harvest') d.harvest = [...c.worlds];
+    if (c.c === 'forge') d.forge = Object.fromEntries(c.ships);
+    if (c.c === 'sail') d.sail = c.moves.map((x) => [...x]);
+    if (c.c === 'raise') d.raise = c.builds.map((x) => [...x]);
+    if (c.c === 'turn') d.turn = c.orbits.map((x) => [...x]);
+  }
+  return d;
+}
+
+/** Drop anything from the draft that no longer makes sense (say, after taking over a House mid-round). */
+function prune() {
+  const G = D.G, d = D.draft, ok = (id) => G.worlds[id]?.owner === G.me;
+  d.harvest = d.harvest.filter(ok);
+  for (const id of Object.keys(d.forge)) if (!ok(id)) delete d.forge[id];
+  d.sail = d.sail.filter(([a]) => ok(a));
+  d.raise = d.raise.filter(([a]) => ok(a));
+}
+
+const used = () => orders().map((c) => c.c);
+const limit = (c) => sky.reach[c](D.G, myHouse());
+const spare = (id, except = -1) => D.G.worlds[id].ships - D.draft.sail.reduce((s, [a, , n], i) => s + (a === id && i !== except ? n : 0), 0);
+/** Is there room for this command among my two? */
+const roomFor = (c) => used().includes(c) || used().length < RULES.picks;
+
+function money() {
+  const o = orders(), have = sky.income(D.G, D.G.me, D.draft.harvest), cost = sky.costOf(D.G, D.G.me, o);
+  const short = RULES.resources.filter((r) => cost[r] > have[r]);
+  return { have, cost, short };
+}
+
+function problem() {
+  const { have, cost, short } = money();
+  return short.length ? `Needs ${short.map((r) => `${cost[r]} ${r} (you'll have ${have[r]})`).join(' and ')}` : null;
+}
+
+/** How a landing would go if nothing else changes: {text, good}. */
+function landing(to, n) {
+  const G = D.G, w = G.worlds[to];
+  if (mine(w)) return { text: 'joins your ships', good: true };
+  if (w.owner == null) return { text: 'claims it', good: true };
+  const g = sky.guard(G, w), edge = myHouse().house === 'korrin' ? 1 : 0, f = n + edge;
+  if (w.ships < 0) return { text: `${f} against ${g} + hidden ships`, good: f > g };
+  const wall = w.ships + g;
+  return { text: f > wall ? `takes it, ${f} v ${wall}` : f === wall ? `a dead heat, ${f} v ${wall}` : `not enough, ${f} v ${wall}`, good: f > wall };
+}
+
+const known = (w) => (w.ships < 0 ? '?' : w.ships);
+function defence(w) { return w.ships < 0 ? `${sky.guard(D.G, w)}+?` : w.ships + sky.guard(D.G, w); }
+
+/** The table as it'd be with my draft carried out, for forecasts. */
+function ahead() {
+  if (planning()) return sky.rehearse(D.G, D.G.me, orders());
+  return { worlds: D.G.worlds, shift: null };
+}
+
+// ============================================================= touching the sky
+function onTap(id) {
+  if (!D?.G || D.playing || (!live() && !over())) return;
+  const p = D.panel, cmd = p?.type === 'cmd' ? p.id : null;
+  if (id == null) {
+    if (D.from != null) D.from = null; else if (p && p.type !== 'cmd') D.panel = null;
+    render(D.st);
+    return;
+  }
+  if (!cmd || !canPlan()) { D.panel = p?.type === 'world' && p.id === id ? null : { type: 'world', id }; sfx.pick(); render(D.st); return; }
+  if (!roomFor(cmd)) { ctx.toast('You already have two commands. Drop one first'); return; }
+  touch(cmd, id);
+}
+
+function touch(cmd, id) {
+  const G = D.G, d = D.draft, w = G.worlds[id];
+  const notMine = () => ctx.toast(`${w.name} isn't yours`);
+  if (cmd === 'harvest') {
+    if (!mine(w)) return notMine();
+    if (d.harvest.includes(id)) d.harvest = d.harvest.filter((x) => x !== id);
+    else { d.harvest.push(id); if (d.harvest.length > limit('harvest')) d.harvest.shift(); }
+  } else if (cmd === 'forge') {
+    if (!mine(w)) return notMine();
+    addShips(id, 1);
+  } else if (cmd === 'sail') {
+    if (D.from == null || (D.from !== id && !links().get(D.from)?.has(id))) {
+      if (!mine(w)) { D.from == null ? ctx.toast('Start from one of your worlds') : ctx.toast(`${w.name} isn't linked to ${G.worlds[D.from].name} right now`); return; }
+      if (spare(id) < 1) return ctx.toast(`${w.name} has no ships to send`);
+      D.from = id;
+    } else if (D.from === id) D.from = null;
+    else sendFleet(D.from, id);
+  } else if (cmd === 'raise') {
+    if (!mine(w)) return notMine();
+    if (d.raise.some(([a]) => a === id)) d.raise = d.raise.filter(([a]) => a !== id);
+    else if (D.kind) build(id, D.kind);
+    else { ctx.toast('Pick a structure first'); return; }
+  } else if (cmd === 'turn') {
+    const cur = d.turn.find(([o]) => o === w.orbit)?.[1] || 0;
+    push(w.orbit, cur === 0 ? 1 : cur === 1 ? -1 : 0);
+  }
+  sfx.pick();
+  render(D.st);
+  return undefined;
+}
+
+let linkCache = { G: null };
+function links() {
+  if (linkCache.G !== D.G) linkCache = { G: D.G, map: sky.linksFor(D.G, D.G.me) };
+  return linkCache.map;
+}
+
+function addShips(id, n) {
+  const d = D.draft, total = Object.values(d.forge).reduce((a, b) => a + b, 0);
+  if (n > 0 && total >= limit('forge')) { ctx.toast(`Your Forge builds up to ${limit('forge')} this round`); return; }
+  d.forge[id] = Math.max(0, (d.forge[id] || 0) + n);
+  if (!d.forge[id]) delete d.forge[id];
+}
+
+function sendFleet(a, b) {
+  const d = D.draft, i = d.sail.findIndex(([x, y]) => x === a && y === b);
+  if (i >= 0) { D.from = null; return; }
+  if (d.sail.length >= limit('sail')) { ctx.toast(`You can send ${plural(limit('sail'), 'fleet')} this round`); return; }
+  const w = D.G.worlds[b], have = spare(a);
+  // unclaimed worlds need just one ship; for anything else suggest the lot
+  d.sail.push([a, b, w.owner == null ? 1 : have]);
+  onlyFleet();
+}
+
+function build(id, kind) {
+  const d = D.draft, w = D.G.worlds[id];
+  if (w.structure === kind) { ctx.toast(`${w.name} already has a ${RULES.structures[kind].name}`); return; }
+  d.raise = d.raise.filter(([a]) => a !== id);
+  d.raise.push([id, kind]);
+  if (d.raise.length > limit('raise')) d.raise.shift();
+}
+
+const turnable = (o) => o >= D.G.burned && (myHouse().house === 'vael' || D.G.worlds.some((w) => w.orbit === o && mine(w)));
+function push(o, way) {
+  const d = D.draft;
+  if (!turnable(o)) { ctx.toast(o < D.G.burned ? 'That orbit is gone' : 'You can only turn an orbit where you hold a world'); return; }
+  d.turn = d.turn.filter(([x]) => x !== o);
+  if (way) { d.turn.push([o, way]); if (d.turn.length > limit('turn')) d.turn.shift(); }
+}
+
+/** With ships on just one world there's nothing to choose: start from there. */
+function onlyFleet() {
+  const from = D.G.worlds.filter((w) => mine(w) && w.orbit >= D.G.burned && spare(w.id) > 0);
+  D.from = canPlan() && from.length === 1 && roomFor('sail') && D.draft.sail.length < limit('sail') ? from[0].id : null;
+}
+
+function openCmd(c) {
+  if (!planning()) return;
+  D.panel = D.panel?.type === 'cmd' && D.panel.id === c ? null : { type: 'cmd', id: c };
+  D.from = D.kind = null;
+  if (D.panel && c === 'sail') onlyFleet();
+  if (D.panel && c === 'turn') D.view = 1;
+  if (D.panel && (c === 'sail' || c === 'harvest' || c === 'forge')) D.view = 0;
+}
+
+function bestHarvest() {
+  const G = D.G, have = { ...myHouse().stock }, left = G.worlds.filter((w) => mine(w) && w.orbit >= G.burned), out = [];
+  while (left.length && out.length < limit('harvest')) {
+    const val = (w) => { const [r, n] = sky.yieldOf(G, w, have); return n * 10 - have[r]; };
+    left.sort((a, b) => val(b) - val(a));
+    const w = left.shift(), [r, n] = sky.yieldOf(G, w, have);
+    have[r] += n;
+    out.push(w.id);
+  }
+  D.draft.harvest = out;
+}
+
+function lockIn() {
+  if (!canPlan()) return;
+  const bad = problem();
+  if (bad) { ctx.toast(bad, 'err'); return; }
+  if (send('lock', { plan: orders() })) { D.panel = null; D.from = null; sfx.clack(); }
+}
+
+// ============================================================= acting a round out
+async function playRound() {
+  const m = D.m, R = m.report, token = {};
+  D.playing = token;
+  D.played = playKey();
+  D.panel = null;
+  D.from = null;
+  D.view = 0;
+  D.shown = [...R.before.radiance];
+  render(D.st);
+  insets();
+  if (!document.hidden) {
+    await D.scene.play(R, { drift: RULES.drift, palette: RES_COLOR, structures: Object.fromEntries(Object.entries(RULES.structures).map(([k, s]) => [k, s.name])) });
+  }
+  if (D?.playing === token) endPlay();
+}
+const playKey = () => `${D.st.room.game_no}:${D.m.report?.round}`;
+
+function endPlay() {
+  const m = D.m;
+  D.playing = null;
+  D.shown = null;
+  D.skyKey = '';
+  if (m?.phase === 'reveal' && m.me >= 0) ctx.send({ t: 'seen', round: m.round });
+  render(D.st);
+}
+
+function skipPlay() {
+  if (!D.playing) return;
+  D.scene.skip();
+  endPlay();
+}
+
+function onCaption(text, kind) {
+  const el = $('#sv-caption');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = `sv-caption${text ? ` on k-${kind}` : ''}`;
+  if (!text) return;
+  el.style.animation = 'none';
+  void el.offsetWidth;
+  el.style.animation = '';
+  ({ harvest: sfx.chip, forge: sfx.clack, sail: sfx.fold, line: sfx.reveal, burn: sfx.allin })[kind]?.();
+}
+
+function onNote(world, html, cls = '') {
+  const box = $('#sv-notes');
+  if (!box || !D?.scene) return;
+  const p = D.scene.project(world, 1), el = document.createElement('div');
+  if (p.behind) return;
+  el.className = `sv-note ${cls}`;
+  el.innerHTML = html;
+  // two things can happen at one world at once: stack them
+  const stack = [...box.children].filter((n) => n.dataset.w === String(world) && n.dataset.fresh).length;
+  el.dataset.w = world;
+  el.dataset.fresh = 1;
+  el.style.left = `${p.x}px`;
+  el.style.top = `${p.y - 10 - stack * 24}px`;
+  box.appendChild(el);
+  setTimeout(() => { delete el.dataset.fresh; }, 500);
+  setTimeout(() => el.remove(), cls === 'points' ? 2300 : 1700);
+}
+
+function onTally(seat, pts) {
+  if (!D?.shown) return;
+  D.shown[seat] += pts;
+  const el = document.querySelector(`.sv-house[data-seat="${seat}"] .sv-rad b`);
+  if (el) { el.textContent = D.shown[seat]; const r = el.parentElement; r.classList.remove('bump'); void r.offsetWidth; r.classList.add('bump'); }
+  sfx.tally();
+}
+
+function onBattle(f) {
+  const rows = Object.entries(f.force).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<i class="s${s}">${n}</i>`).join('<em>v</em>');
+  onNote(f.world, `${rows}${f.tie ? '<em>all lost</em>' : ''}`, 'fight');
+  sfx.slam();
+}
+
+// ============================================================= keeping the map in step
+function syncSky() {
+  const s = D.scene, m = D.m;
+  if (!s) return;
+  if (!m || !RULES || (!live() && !over())) { lobbySky(); return; }
+  const gameKey = `${D.st.room.code}:${D.st.room.game_no}:${m.worlds.length}`;
+  if (D.built !== gameKey) {
+    D.built = gameKey;
+    s.show_off(false);
+    s.build(D.G.worlds, D.G.spokes, RULES.colors);
+    makeTags();
+    const home = D.G.worlds.find((w) => w.kind === 'throne' && w.owner === m.me) || D.G.worlds.find((w) => w.kind === 'throne');
+    if (home) s.faceMark(sky.markAt(D.G, home));
+    s.recenter?.();
+    s.show(D.G.worlds);
+    s.glide([...m.turned], m.burned, 1);
+    D.skyKey = '';
+  }
+  if (D.playing) return;
+  s.setDead(m.phase === 'over' ? m.winners.length > 0 : m.phase === 'reveal' && !!m.report?.final && D.played === playKey());
+  const G = D.G, plan = ahead(), k = m.phase === 'plan' ? D.view : 0, shift = k ? plan.shift : null;
+  s.show(G.worlds);
+  const goal = G.turned.map((t, o) => t + RULES.drift[o] * k + (shift ? shift[o] : 0));
+  const burned = k ? sky.burnedAt(G, G.next + k - 1) : G.burned;
+  const at = `${goal.join()}|${burned}`;
+  const cmd = D.panel?.type === 'cmd' ? D.panel.id : null;
+  const draw = () => {
+    if (!D || D.scene !== s || D.playing || D.skyKey !== at) return;
+    s.setLanes(k ? [] : lanes(cmd));
+  };
+  if (D.skyKey !== at) {
+    const first = !D.skyKey;
+    D.skyKey = at;
+    s.setLanes([]);
+    s.glide(goal, burned, first ? 500 : 900).then(draw);
+  } else draw();
+  // lines of the sky on show (or a hint of this round's when looking at the present)
+  D.letters = {};
+  const show = m.phase === 'plan' ? sky.pointsAt(G, k || 1, plan).lines : [];
+  show.forEach((l, i) => { for (const w of l.worlds) D.letters[w] = LETTERS[i]; });
+  const beams = k ? show.map((l) => { const top = Math.max(...l.points); return { mark: l.mark, color: top ? color(l.points.indexOf(top)) : '#93a0c4', power: top ? 0.55 : 0.28 }; }) : [];
+  s.setLines(beams);
+  const ways = [0, 0, 0, 0, 0];
+  if (planning()) for (const [o, w] of D.draft.turn) ways[o] = w;
+  s.hintTurns(ways, m.me >= 0 ? color(m.me) : '#fff');
+  s.focus(glow(cmd));
+}
+
+function lanes(cmd) {
+  const G = D.G, out = [];
+  if (!planning()) return out;
+  const c = color(G.me);
+  if (cmd === 'sail' && canPlan()) {
+    const from = D.from != null ? [D.from] : G.worlds.filter((w) => mine(w) && spare(w.id) > 0).map((w) => w.id);
+    for (const a of from) for (const b of links().get(a) || []) if (D.from != null || !mine(G.worlds[b])) out.push({ from: a, to: b, color: '#a9bbff', mode: 0 });
+  } else if (D.panel?.type === 'world') {
+    for (const b of links().get(D.panel.id) || []) out.push({ from: D.panel.id, to: b, color: '#a9bbff', mode: 0 });
+  }
+  for (const [a, b] of D.draft.sail) out.push({ from: a, to: b, color: c, mode: 1 });
+  return out;
+}
+
+function glow(cmd) {
+  const G = D.G, out = {};
+  if (planning() && cmd) {
+    if (cmd === 'sail' && D.from != null) { for (const b of links().get(D.from) || []) out[b] = 0.8; out[D.from] = 1.6; }
+    else if (cmd !== 'turn') for (const w of G.worlds) if (mine(w)) out[w.id] = 0.6;
+    if (cmd === 'harvest') for (const id of D.draft.harvest) out[id] = 1.7;
+    if (cmd === 'forge') for (const id of Object.keys(D.draft.forge)) out[id] = 1.7;
+    if (cmd === 'raise') for (const [id] of D.draft.raise) out[id] = 1.7;
+  }
+  if (D.panel?.type === 'world') out[D.panel.id] = 1.7;
+  if (D.panel?.type === 'house') for (const w of G.worlds) if (w.owner === D.panel.id) out[w.id] = 1.2;
+  return out;
+}
+
+/** Something to look at while friends arrive. */
+function lobbySky() {
+  const s = D.scene;
+  if (D.built === 'lobby') return;
+  D.built = 'lobby';
+  D.skyKey = '';
+  $('#sv-tags').innerHTML = '';
+  D.tags = [];
+  const kinds = ['ore', 'ice', 'gas'], per = [3, 4, 5, 6, 6], worlds = [];
+  per.forEach((n, orbit) => { for (let i = 0; i < n; i++) worlds.push({ id: worlds.length, kind: orbit === 3 && i % 2 === 0 ? 'throne' : kinds[(i + orbit) % 3], orbit, mark: Math.round((i * 24) / n + orbit * 1.7) }); });
+  s.build(worlds, 24, RULES?.colors || ['#ff5d5d', '#4da3ff', '#4fe0a0', '#ffc94d', '#b98cff', '#ff8fd0']);
+  let k = 0;
+  s.show(worlds.map((w) => ({ id: w.id, owner: w.kind === 'throne' ? k++ : null, ships: w.kind === 'throne' ? 3 : 0, structure: null })));
+  s.show_off(true);
+  s.recenter?.();
+}
+
+// ------------------------------------------------------------- the little labels under each world
+function makeTags() {
+  const box = $('#sv-tags');
+  box.innerHTML = D.G.worlds.map((w) => `<div class="sv-tag" data-w="${w.id}"></div>`).join('');
+  D.tags = [...box.children].map((el) => ({ el, html: '', shown: true }));
+}
+
+function tagHTML(p) {
+  const G = D.G, w = G.worlds[p.id], d = D.draft, plan = planning() && !D.playing;
+  const near = D.hover === p.id || (D.panel?.type === 'world' && D.panel.id === p.id) || D.from === p.id;
+  let html = '';
+  if (!D.playing && D.letters[p.id]) html += `<u>${D.letters[p.id]}</u>`;
+  if (p.owner != null) html += `<b style="--c:${color(p.owner)}">${ICON.ship}${p.ships < 0 ? '?' : p.ships}</b>`;
+  if (plan) {
+    const moving = d.sail.reduce((s, [a, , n]) => s + (a === p.id ? n : 0), 0), coming = d.sail.reduce((s, [, b, n]) => s + (b === p.id ? n : 0), 0);
+    if (d.harvest.includes(p.id)) html += `<s>${RES[sky.yieldOf(G, w, myHouse().stock)[0]]}</s>`;
+    if (d.forge[p.id]) html += `<s>+${d.forge[p.id]}</s>`;
+    if (moving) html += `<s>−${moving}</s>`;
+    if (coming) html += `<s>◂${coming}</s>`;
+    const b = d.raise.find(([a]) => a === p.id);
+    if (b) html += `<s>${STRUCT[b[1]]}</s>`;
+  }
+  if (near) html += `<em>${esc(w.name)}</em>`;
+  return html;
+}
+
+function onFrame() {
+  if (!D?.tags.length || !D.scene || !D.G || D.scene.planets.length !== D.tags.length) return;
+  D.scene.planets.forEach((p, i) => {
+    const t = D.tags[i], html = p.gone ? '' : tagHTML(p), q = html ? D.scene.project(p.id) : null, on = !!q && !q.behind;
+    if (t.html !== html) { t.html = html; t.el.innerHTML = html; }
+    if (t.shown !== on) { t.shown = on; t.el.style.display = on ? '' : 'none'; }
+    if (on) t.el.style.transform = `translate(${q.x.toFixed(1)}px, ${(q.y + q.r * 1.15 + 5).toFixed(1)}px) translateX(-50%)`;
+  });
+}
+
+// ============================================================= drawing the panels
+export function render(st) {
+  if (!D) return;
+  if (live()) D.choosing = false;
+  $('#sv').classList.toggle('is-lobby', !live() && (!over() || !!D.choosing));
+  if (!RULES) return;
+  if (D.scene && D.playing && !(D.m?.phase === 'reveal' && playKey() === D.played)) {
+    // the table has moved on without us: drop the show and catch up
+    D.scene.skip();
+    D.playing = null;
+    D.shown = null;
+    D.skyKey = '';
+    if (st.legal) ctx.yourTurn();
+  }
+  syncSky();
+  if (D.scene && !D.playing && D.m?.phase === 'reveal' && D.m.report && D.played !== playKey() && live() && !st.room.paused) { playRound(); return; }
+  renderPills(st);
+  renderLobby(st);
+  renderHouses();
+  renderGoals();
+  renderPanel();
+  renderTime();
+  renderDock(st);
+  insets();
+}
+
+function renderPills(st) {
+  const m = D.m, on = live() || over();
+  setHTML($('#sv-pill'), on ? `<span class="sv-long">Round </span><b>${m.round_no}</b>/${m.rounds}` : 'Sovereign');
+  const next = on ? D.G.swallow.find((r) => r >= m.round_no) : null, n = next == null ? null : next - m.round_no, el = $('#sv-swell');
+  el.classList.toggle('hidden', !live() || n == null || n > 2 || m.phase !== 'plan');
+  if (n != null) setHTML(el, n === 0 ? '🔥 <span class="sv-long">Star swells after this round</span><span class="sv-short">now</span>' : `🔥 <span class="sv-long">Star swells </span>in ${n + 1}<span class="sv-long"> rounds</span>`);
+  $('#sv-clock').classList.toggle('hidden', !(live() && m.phase === 'plan' && m.deadline && st.room.settings.turn_seconds));
+}
+
+function renderHouses() {
+  const m = D.m, box = $('#sv-houses');
+  if (!live() && !over()) { setHTML(box, ''); return; }
+  const plans = m.phase === 'reveal' ? m.report?.plans : null;
+  setHTML(box, m.houses.map((h) => {
+    const rad = D.shown ? D.shown[h.seat] : h.radiance, cmds = plans?.[h.seat];
+    const line = cmds ? `<span class="sv-did">${cmds.length ? cmds.map((c) => `<i title="${CMD_NAME[c.c]}">${CMD[c.c]}</i>`).join('') : '<small>waited</small>'}</span>`
+      : `<span class="sv-eq" title="How charged each command is">${RULES.commands.map((c) => `<i style="--n:${h.charge[c]}"></i>`).join('')}</span>`;
+    return `<button class="sv-house${h.seat === m.me ? ' me' : ''}${D.panel?.type === 'house' && D.panel.id === h.seat ? ' on' : ''}" style="--c:${color(h.seat)}" data-g="house" data-seat="${h.seat}" data-pid="${esc(h.pid)}">
+      <span class="sv-sig">${SIGIL[h.house]}${h.locked && m.phase === 'plan' ? '<em class="sv-tick">✓</em>' : ''}</span>
+      <span class="sv-who"><b>${esc(h.name)}${h.ai ? ' <small>AI</small>' : ''}</b><span class="sv-stock">${RULES.resources.map((r) => `<i class="res-${r}">${RES[r]}${h.stock[r]}</i>`).join('')}</span></span>
+      <span class="sv-end"><span class="sv-rad">${ICON.star}<b>${rad}</b></span>${line}</span></button>`;
+  }).join(''));
+}
+
+function goalRows(full) {
+  const m = D.m, rows = m.mandates.map((k) => {
+    const v = m.standing[k], top = Math.max(...v), lead = top > 0 ? m.houses.filter((h) => v[h.seat] === top) : [];
+    return `<div class="sv-goal"><b>${RULES.mandates[k].name} <em>+${RULES.mandate_points}</em></b>${full ? `<small>${RULES.mandates[k].text}</small>` : ''}
+      <span>${full ? m.houses.map((h) => `<i style="color:${color(h.seat)}">${SIGIL[h.house]}${v[h.seat] < 0 ? '?' : v[h.seat]}</i>`).join('') : lead.length ? lead.map((h) => `<i style="color:${color(h.seat)}">${SIGIL[h.house]}${top}</i>`).join('') : '<small>nobody yet</small>'}</span></div>`;
+  });
+  const mineH = m.me >= 0 ? m.houses[m.me] : null;
+  if (mineH?.ambition) {
+    rows.push(`<div class="sv-goal secret${m.ambition_lead ? ' won' : ''}"><b>${RULES.mandates[mineH.ambition].name} <em>+${RULES.ambition_points}</em></b><small>${full ? `${RULES.mandates[mineH.ambition].text}. ` : ''}Your secret ambition${m.ambition_lead ? ': you lead ✓' : ''}</small></div>`);
+  }
+  return rows.join('');
+}
+
+function renderGoals() {
+  setHTML($('#sv-goals'), live() || over() ? `<button class="sv-goallist" data-g="goals" title="Bonus radiance at the end of the game">${goalRows(false)}</button>` : '');
+}
+
+// ------------------------------------------------------------- the timeline
+function renderTime() {
+  const box = $('#sv-time'), cast = $('#sv-cast');
+  if (!live() || !D.G) { setHTML(box, ''); setHTML(cast, ''); return; }
+  if (D.m.phase !== 'plan') { setHTML(box, ''); setHTML(cast, ''); return; }
+  const G = D.G, plan = ahead(), chips = [`<button class="sv-when${D.view === 0 ? ' on' : ''}" data-g="view" data-k="0"><small>Now</small><b>◉</b></button>`];
+  for (let k = 1; G.next + k - 1 <= G.rounds; k++) {
+    const t = G.next + k - 1, { lines, total } = sky.pointsAt(G, k, plan), best = Math.max(...total), top = total.indexOf(best), me = G.me >= 0 ? total[G.me] : best;
+    chips.push(`<button class="sv-when${D.view === k ? ' on' : ''}${k === 1 ? ' next' : ''}" data-g="view" data-k="${k}" style="--c:${best ? color(top) : 'transparent'}" title="${plural(lines.length, 'conjunction')} at the end of round ${t}">
+      <small>${k === 1 ? 'This round' : `R${t}`}${t === G.rounds ? ' ×2' : ''}</small><b>${me ? `+${me}` : lines.length ? '0' : '–'}</b></button>`);
+    if (G.swallow.includes(t) && t < G.rounds) chips.push(`<span class="sv-burnmark" title="The star swallows an orbit after round ${t}">${ICON.flame}</span>`);
+  }
+  const keep = box.scrollLeft;
+  setHTML(box, chips.join(''));
+  box.scrollLeft = keep;
+  const k = D.view || 1, { total } = sky.pointsAt(G, k, plan), t = G.next + k - 1;
+  const rows = G.houses.map((h) => [h, total[h.seat]]).filter(([, p]) => p).sort((a, b) => b[1] - a[1]);
+  setHTML(cast, `<span>${k === 1 ? 'At the end of this round' : `Round ${t}'s sky`}${t === G.rounds ? ', counted double' : ''}:</span> ${rows.length ? rows.map(([h, p]) => `<b style="color:${color(h.seat)}">${h.seat === G.me ? 'You' : esc(h.name)} +${p}</b>`).join(' ') : '<span>nobody scores as things stand</span>'}`);
+}
+
+// ------------------------------------------------------------- the side panel
+const close = '<button class="sv-x" data-g="close" aria-label="Close">✕</button>';
+const resCost = (cost) => Object.entries(cost).map(([r, n]) => `<i class="res-${r}">${RES[r]}${n}</i>`).join('');
+const worldBtn = (w, act, extra = '', cls = '') => `<button class="sv-row ${cls}" data-g="${act}" data-w="${w.id}"><i class="sv-dot k-${w.kind}"></i><b>${esc(w.name)}</b>${extra}</button>`;
+const step = (g, id, n, more = '') => `<span class="sv-step"><button data-g="${g}" data-w="${id}" data-n="-1" aria-label="Fewer"${more}>−</button><b>${n}</b><button data-g="${g}" data-w="${id}" data-n="1" aria-label="More"${more}>+</button></span>`;
+
+function renderPanel() {
+  const el = $('#sv-panel'), p = D.panel;
+  let html = '';
+  if (p && (live() || over()) && !D.playing) {
+    if (p.type === 'cmd' && planning()) html = cmdPanel(p.id);
+    else if (p.type === 'world') html = worldPanel(D.G.worlds[p.id]);
+    else if (p.type === 'house') html = housePanel(D.G.houses[p.id]);
+    else if (p.type === 'trade' && planning()) html = tradePanel();
+    else if (p.type === 'goals') html = `<header><h3>Goals</h3>${close}</header><p>Paid once, when the star dies. Leaders who tie share a mandate.</p>${goalRows(true)}`;
+  }
+  const top = el.scrollTop, key = p ? `${p.type}${p.id}` : '';
+  el.classList.toggle('hidden', !html);
+  $('#sv').classList.toggle('sv-reading', !!html && ['trade', 'goals'].includes(p.type));
+  setHTML(el, html);
+  el.scrollTop = el.dataset.key === key ? top : 0;
+  el.dataset.key = key;
+}
+
+function cmdPanel(c) {
+  const G = D.G, d = D.draft, h = myHouse(), n = limit(c), own = G.worlds.filter((w) => mine(w) && w.orbit >= G.burned).sort((a, b) => a.orbit - b.orbit || a.id - b.id);
+  const head = `<header><h3>${CMD[c]} ${CMD_NAME[c]}</h3>${close}</header><p>${CMD_HINT[c]}</p>`;
+  if (locked()) return `${head}<p class="sv-warn">You're locked in. Choose “Change plan” to edit.</p>`;
+  if (!roomFor(c)) return `${head}<p class="sv-warn">You already have two commands. Drop one to use this.</p>${used().map((x) => `<button class="btn small" data-g="drop" data-c="${x}">Drop ${CMD_NAME[x]}</button>`).join(' ')}`;
+  const count = (x, unit) => `<div class="sv-count"><b>${x}</b> of ${plural(n, unit)}${used().includes(c) ? `<button class="sv-link" data-g="drop" data-c="${c}">Clear</button>` : ''}</div>`;
+  let body = '';
+  if (c === 'harvest') {
+    const stock = { ...h.stock };
+    body = count(d.harvest.length, 'world') + `<button class="btn small sv-best" data-g="best">Pick the best for me</button><div class="sv-rows">${own.map((w) => {
+      const [r, k] = sky.yieldOf(G, w, stock);
+      return worldBtn(w, 'touch', `<span class="res-${r}">+${k} ${RES[r]}</span>`, d.harvest.includes(w.id) ? 'on' : '');
+    }).join('')}</div>`;
+  } else if (c === 'forge') {
+    const total = Object.values(d.forge).reduce((a, b) => a + b, 0);
+    body = count(total, 'ship') + `<div class="sv-rows">${own.map((w) => `<div class="sv-row${d.forge[w.id] ? ' on' : ''}"><i class="sv-dot k-${w.kind}"></i><b>${esc(w.name)}</b><small>${ICON.ship}${w.ships}</small>${step('ships', w.id, d.forge[w.id] || 0)}</div>`).join('')}</div>`;
+  } else if (c === 'sail') {
+    body = count(d.sail.length, 'fleet') + d.sail.map(([a, b, k], i) => {
+      const l = landing(b, k);
+      return `<div class="sv-move"><div><b>${esc(G.worlds[a].name)}</b> → <b>${esc(G.worlds[b].name)}</b><button class="sv-link" data-g="unsail" data-n="${i}">Cancel</button></div><div>${step('fleet', i, k)}<small class="${l.good ? 'good' : 'bad'}">${l.text}</small></div></div>`;
+    }).join('');
+    if (d.sail.length < n) {
+      if (D.from == null) {
+        const from = own.filter((w) => spare(w.id) > 0);
+        body += `<h4>From</h4><div class="sv-rows">${from.map((w) => worldBtn(w, 'touch', `<small>${ICON.ship}${spare(w.id)} ready</small>`)).join('') || '<p>No ships to send. Forge some first.</p>'}</div>`;
+      } else {
+        const to = [...(links().get(D.from) || [])].map((id) => G.worlds[id]).sort((a, b) => mine(a) - mine(b) || (b.owner == null) - (a.owner == null) || a.orbit - b.orbit);
+        body += `<h4>${esc(G.worlds[D.from].name)} to… <button class="sv-link" data-g="touch" data-w="${D.from}">Back</button></h4><div class="sv-rows">${to.map((w) => worldBtn(w, 'touch', `<small>${w.owner == null ? 'unclaimed' : mine(w) ? 'yours' : `<i style="color:${color(w.owner)}">${esc(G.houses[w.owner].name)}</i> ${ICON.shield}${defence(w)}`}</small>`)).join('')}</div>`;
+      }
+    }
+  } else if (c === 'raise') {
+    body = count(d.raise.length, 'structure') + `<div class="sv-kinds">${Object.entries(RULES.structures).map(([k, s]) => `<button class="sv-kind${D.kind === k ? ' on' : ''}" data-g="kind" data-k="${k}">${STRUCT[k]}<b>${s.name}</b><span>${resCost(sky.structureCost(G, h, k))}</span><small>${s.text}</small></button>`).join('')}</div>
+      <div class="sv-rows">${own.map((w) => { const b = d.raise.find(([a]) => a === w.id); return worldBtn(w, 'touch', b ? `<small>${STRUCT[b[1]]}${RULES.structures[b[1]].name}</small>` : `<small>${w.structure ? `has a ${RULES.structures[w.structure].name}` : ''}</small>`, b ? 'on' : ''); }).join('')}</div>`;
+  } else {
+    const base = (o, way) => { const plan = sky.rehearse(G, G.me, orders({ ...d, turn: [] })); const shift = [0, 0, 0, 0, 0]; if (o != null) shift[o] = way; return sky.pointsAt(G, 1, { worlds: plan.worlds, shift }).total; };
+    const now = base(null), rival = (t) => Math.max(...t.filter((_, s) => s !== G.me), 0);
+    const btn = (o, way) => {
+      const t = base(o, way), on = d.turn.some(([x, y]) => x === o && y === way), diff = t[G.me] - now[G.me], foe = rival(t) - rival(now);
+      const say = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '±0');
+      return `<button class="sv-push${on ? ' on' : ''}" data-g="push" data-o="${o}" data-n="${way}">${way > 0 ? 'Forward ↻' : '↺ Back'}<small><em class="${diff > 0 ? 'good' : diff < 0 ? 'bad' : ''}">you ${say(diff)}</em> · <em class="${foe < 0 ? 'good' : foe > 0 ? 'bad' : ''}">top rival ${say(foe)}</em></small></button>`;
+    };
+    body = count(d.turn.length, 'orbit') + ORBIT_NAME.map((name, o) => (o < G.burned || !turnable(o) ? '' : `<div class="sv-orbit"><h4>${name}</h4>${btn(o, -1)}${btn(o, 1)}</div>`)).join('')
+      + `<p class="sv-fine">${h.house === 'vael' ? 'Free for House Vael, on any orbit.' : 'Costs 1 gas per orbit. You can only turn orbits where you hold a world.'} If rivals push the other way, you cancel out.</p>`;
+  }
+  return head + body;
+}
+
+function worldPanel(w) {
+  const G = D.G, own = w.owner == null ? null : G.houses[w.owner], when = [];
+  if (w.orbit < G.burned) return `<header><h3>${esc(w.name)}</h3>${close}</header><p>Swallowed by the star.</p>`;
+  if (live() && D.m.phase === 'plan') for (let k = 1; G.next + k - 1 <= G.rounds; k++) if (sky.linesAt(G, k, ahead().shift).some((l) => l.worlds.includes(w.id))) when.push([k, G.next + k - 1]);
+  const burn = G.swallow[w.orbit], kind = RULES.kinds[w.kind], [r, n] = sky.yieldOf(G, w, (own || G.houses[0]).stock);
+  const act = canPlan() && mine(w) ? `<div class="sv-acts">${[['harvest', 'Harvest'], ['forge', 'Forge here'], ['sail', 'Sail from here'], ['raise', 'Build here']].filter(([c]) => c !== 'sail' || spare(w.id) > 0).map(([c, t]) => `<button class="btn small" data-g="quick" data-c="${c}" data-w="${w.id}">${t}</button>`).join('')}</div>` : '';
+  return `<header><h3><i class="sv-dot k-${w.kind}"></i> ${esc(w.name)}</h3>${close}</header>
+    <p>${kind}, ${ORBIT_NAME[w.orbit]}. ${own ? `Held by <b style="color:${color(own.seat)}">${own.seat === G.me ? 'you' : esc(own.name)}</b>.` : 'Unclaimed: any fleet that lands takes it.'}</p>
+    <dl>${own ? `<dt>Ships</dt><dd>${known(w)}</dd><dt>Defends with</dt><dd>${defence(w)}</dd>` : ''}
+    <dt>Harvest</dt><dd class="res-${r}">+${n} ${w.kind === 'throne' ? 'of what its House has least of' : `${RES[r]} ${r}`}</dd>
+    ${w.structure ? `<dt>${STRUCT[w.structure]} ${RULES.structures[w.structure].name}</dt><dd>${RULES.structures[w.structure].text}</dd>` : ''}
+    ${burn && burn < G.rounds ? `<dt>${ICON.flame} Burns</dt><dd>after round ${burn}</dd>` : ''}</dl>
+    ${when.length ? `<h4>In line with the star</h4><div class="sv-chips">${when.map(([k, t]) => `<button data-g="view" data-k="${k}" class="${D.view === k ? 'on' : ''}">${k === 1 ? 'This round' : `R${t}`}</button>`).join('')}</div>` : live() && D.m.phase === 'plan' ? '<p class="sv-fine">Never lines up again, unless someone turns the heavens.</p>' : ''}${act}`;
+}
+
+function housePanel(h) {
+  const G = D.G, r = houseOf(h), held = G.worlds.filter((w) => w.owner === h.seat), veiled = held.some((w) => w.ships < 0);
+  return `<header style="--c:${color(h.seat)}"><h3 style="color:${color(h.seat)}">${SIGIL[h.house]} ${esc(h.name)}</h3>${close}</header>
+    <p><b>House ${r.name}, ${r.title}.</b> ${h.seat === G.me ? r.text : `<i>“${r.text}”</i>`}</p>
+    <dl><dt>Worlds</dt><dd>${held.length}</dd><dt>Ships</dt><dd>${veiled ? 'hidden' : held.reduce((s, w) => s + w.ships, 0)}</dd><dt>Captured</dt><dd>${h.tally.captured}</dd></dl>
+    <h4>What they can do this round</h4>
+    <div class="sv-power">${RULES.commands.map((c) => `<div>${CMD[c]}<b>${CMD_NAME[c]}</b>${pips(h.charge[c])}<small>${reachText(c, h)}</small></div>`).join('')}</div>`;
+}
+
+function tradePanel() {
+  const G = D.G, m = D.m, h = myHouse(), T = D.trade, B = D.bank, rate = h.house === 'orsa' ? 2 : RULES.bank;
+  const offers = m.offers.map((o) => {
+    const me = o.from === G.me, can = Object.entries(o.get).every(([r, n]) => h.stock[r] >= n);
+    return `<div class="sv-offer"><div>${me ? `You offer ${o.to == null ? 'anyone' : esc(G.houses[o.to].name)}` : `<b style="color:${color(o.from)}">${esc(G.houses[o.from].name)}</b> offers`} ${resCost(o.give)} for ${resCost(o.get)}</div>
+      ${me ? `<button class="btn small" data-g="answer" data-id="${o.id}">Withdraw</button>` : `<button class="btn small primary" data-g="answer" data-id="${o.id}" data-yes="1" ${can ? '' : 'disabled'}>${can ? 'Accept' : 'Can\'t afford'}</button>${o.to === G.me ? `<button class="btn small" data-g="answer" data-id="${o.id}">Decline</button>` : ''}`}</div>`;
+  }).join('');
+  const pick = (side) => RULES.resources.map((r) => `<button class="sv-res res-${r}${B[side] === r ? ' on' : ''}" data-g="bankres" data-side="${side}" data-r="${r}" ${side === 'give' && h.stock[r] < rate ? 'disabled' : ''}>${RES[r]}</button>`).join('');
+  const valid = RULES.resources.some((r) => T[r] < 0) && RULES.resources.some((r) => T[r] > 0);
+  return `<header><h3>${ICON.swap} Trade</h3>${close}</header>
+    ${offers ? `<h4>Open offers</h4>${offers}` : ''}
+    <h4>Offer a deal</h4><p class="sv-fine">Minus is what you give, plus is what you get.</p>
+    ${RULES.resources.map((r) => `<div class="sv-row"><i class="res-${r}">${RES[r]}</i><b>${r[0].toUpperCase() + r.slice(1)}</b><small>you have ${h.stock[r]}</small><span class="sv-step"><button data-g="deal" data-r="${r}" data-n="-1" aria-label="Less ${r}">−</button><b class="${T[r] < 0 ? 'bad' : T[r] > 0 ? 'good' : ''}">${T[r] > 0 ? '+' : ''}${T[r]}</b><button data-g="deal" data-r="${r}" data-n="1" aria-label="More ${r}">+</button></span></div>`).join('')}
+    <div class="sv-chips"><button data-g="dealto" data-seat="" class="${T.to === '' ? 'on' : ''}">Anyone</button>${G.houses.filter((x) => x.seat !== G.me).map((x) => `<button data-g="dealto" data-seat="${x.seat}" class="${T.to === String(x.seat) ? 'on' : ''}" style="--c:${color(x.seat)}">${esc(x.name)}</button>`).join('')}</div>
+    <button class="btn small primary" data-g="offer" ${valid ? '' : 'disabled'}>Send offer</button>
+    <h4>The bank: ${rate} for 1</h4><div class="sv-bank"><span>Give ${rate}</span>${pick('give')}<i></i><span>Get 1</span>${pick('get')}<button class="btn small" data-g="bank" ${B.give && B.get && B.give !== B.get && h.stock[B.give] >= rate ? '' : 'disabled'}>Swap</button></div>`;
+}
+
+const pips = (n) => `<span class="sv-pips">${Array.from({ length: RULES.max_charge }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+function reachText(c, h) {
+  const n = sky.reach[c](D.G, h);
+  return plural(n, { harvest: 'world', forge: 'ship', sail: 'fleet', raise: 'build', turn: 'orbit' }[c]);
+}
+
+// ------------------------------------------------------------- the dock
+function renderDock(st) {
+  const m = D.m, bits = [];
+  let html;
+  if (live() && m.phase === 'plan' && m.me >= 0) {
+    const h = myHouse(), o = used(), isLocked = locked(), { have, cost, short } = money(), waiting = m.houses.filter((x) => !x.locked && x.seat !== m.me);
+    const cards = RULES.commands.map((c, i) => `<button class="sv-cmd${o.includes(c) ? ' set' : ''}${D.panel?.type === 'cmd' && D.panel.id === c ? ' open' : ''}" data-g="cmd" data-c="${c}" ${isLocked ? 'disabled' : ''} title="${CMD_NAME[c]} (${i + 1})">${CMD[c]}<b>${CMD_NAME[c]}</b>${pips(h.charge[c])}<small>${reachText(c, h)}</small></button>`).join('');
+    const spend = RULES.resources.filter((r) => cost[r]).map((r) => `<i class="res-${r}${short.includes(r) ? ' bad' : ''}">${RES[r]}${cost[r]}/${have[r]}</i>`).join('');
+    let status;
+    if (st.room.paused) status = st.room.idle ? 'Frozen until a player comes back' : 'Paused';
+    else if (isLocked) status = waiting.length ? `Locked in. Waiting for ${esc(waiting.map((x) => x.name).join(', '))}` : 'Everyone is in';
+    else if (short.length) status = `<span class="bad">${esc(problem())}</span>`;
+    else if (!o.length) status = 'Pick two commands. The rest charge up';
+    else status = `${o.map((c) => CMD_NAME[c]).join(' + ')}${o.length < 2 ? '. One more to pick' : ''}`;
+    html = `<div class="sv-cards">${cards}</div><div class="sv-go"><div class="sv-status">${status} ${spend}</div>
+      <button class="btn sv-tradebtn" data-g="trade" ${isLocked ? 'disabled' : ''}>${ICON.swap} Trade${m.offers.some((x) => x.from !== m.me) ? '<em class="sv-badge"></em>' : ''}</button>
+      ${isLocked ? '<button class="btn" data-g="unlock">Change plan</button>' : `<button class="btn${o.length ? ' primary' : ''}" data-g="lock" ${short.length || st.room.paused ? 'disabled' : ''}>${o.length ? 'Lock in' : 'Pass and charge'}</button>`}</div>`;
+  } else if (live() && m.phase === 'plan') {
+    html = `<div class="sv-go center"><div class="sv-status">You're watching. Lead an AI House?</div>${m.houses.filter((h) => h.ai).map((h) => `<button class="btn small" data-g="takeover" data-seat="${h.seat}" style="color:${color(h.seat)}">${SIGIL[h.house]} ${esc(h.name)}</button>`).join('')}</div>`;
+  } else if (live()) {
+    html = D.playing ? `<div class="sv-go center"><div class="sv-status">Round ${m.report?.round} plays out</div><button class="btn small" data-g="skip">Skip</button></div>`
+      : `<div class="sv-go center"><div class="sv-status">${st.room.paused ? 'Paused' : 'Waiting for the others to finish watching'}</div></div>`;
+  } else {
+    if (over()) bits.push(`<button class="btn" data-g="lobby">${D.choosing ? 'Back to the sky' : 'Change House'}</button>`);
+    if (ctx.isHost(st)) bits.push(`<button class="btn primary" data-act="start">${D.st.room.save ? 'Resume saved game' : over() ? 'Play again' : meta.startLabel}</button>`);
+    html = `<div class="sv-go center"><div class="sv-status">${over() ? (m.winners.length ? 'The star is dead. Long live the Sovereign' : 'The game ended early') : ctx.isHost(st) ? '' : 'Waiting for the host to start'}</div>${bits.join('')}</div>`;
+  }
+  setHTML(ctx.dock, `<div class="sv-dock">${html}</div>`);
+}
+
+// ------------------------------------------------------------- the lobby
+function renderLobby(st) {
+  const box = $('#sv-lobby'), show = !live() && (!over() || D.choosing);
+  box.classList.toggle('hidden', !show);
+  if (!show) { setHTML(box, ''); return; }
+  const picks = st.room.picks || {}, by = Object.fromEntries(Object.entries(picks).map(([p, h]) => [h, p])), host = ctx.isHost(st), save = st.room.save;
+  const saveBox = save ? `<section class="sv-saved"><h3>Saved game: round ${save.round} of ${save.rounds}</h3><p>Tap the House you're leading. The AI plays any that nobody claims.</p><div class="sv-chips">${save.houses.map((h) => {
+    const who = save.claims[h.seat];
+    return `<button data-g="claim" data-seat="${h.seat}" class="${who === st.me ? 'on' : ''}" style="--c:${RULES.colors[h.seat]}" ${who && who !== st.me ? 'disabled' : ''}>${SIGIL[h.house]} ${esc(h.name)} · ${h.radiance}${who ? `<small>${esc(ctx.nameOf(who))}</small>` : ''}</button>`;
+  }).join('')}</div>${host ? '<button class="sv-link" data-g="dropsave">Forget this save</button>' : ''}</section>` : '';
+  const load = host && !save ? `<button class="btn small ghost" data-g="load">${D.upload ? `Loading ${Math.round((D.upload.n / D.upload.of) * 100)}%` : 'Load a saved game'}</button>` : '';
+  setHTML(box, `<div class="sv-lobbyin">
+    <h2>Sovereign</h2><p class="sv-tagline">The star is dying. Own the sky before it goes.</p>
+    ${ctx.lobbyBox(st)}${load}${saveBox}
+    ${save ? '' : `<section><h3>Choose your House</h3><div class="sv-picks">${Object.entries(RULES.houses).map(([id, h]) => {
+      const who = by[id], me = who === st.me;
+      return `<button class="sv-pick${me ? ' on' : ''}" data-g="pickhouse" data-h="${id}" ${who && !me ? 'disabled' : ''}><span class="sv-sig">${SIGIL[id]}</span><b>${h.name}</b><em>${h.title}</em><small>${h.text}</small>${who ? `<i>${me ? 'You' : esc(ctx.nameOf(who))}</i>` : ''}</button>`;
+    }).join('')}</div><p class="sv-fine">No pick? You'll be dealt one.</p></section>`}
+    <section class="sv-how"><h3>How it works</h3><ol>
+      <li><b>The map is a clock.</b> Each orbit turns at its own speed every round, so you can see every future sky before it happens.</li>
+      <li><b>Hold worlds that line up.</b> When three or more worlds fall in line with the star, your 1st world there pays 1 radiance, the 2nd pays 2 more, the 3rd 3 more.</li>
+      <li><b>Two commands a round, in secret.</b> Harvest, Forge, Sail, Raise or Turn. Commands you rest grow stronger.</li>
+      <li><b>No dice.</b> The bigger fleet wins, and loses as many ships as it beat. You can even turn the heavens to spoil someone's line.</li>
+      <li><b>The star swells,</b> swallowing the inner orbits, and the last sky counts double.</li></ol></section></div>`);
+}
+
+// ============================================================= clicks and keys
+export function onClick(t) {
+  if (!D || !t.dataset.g) return false;
+  const x = t.dataset, w = Number(x.w), n = Number(x.n);
+  switch (x.g) {
+    case 'cmd': openCmd(x.c); sfx.pick(); break;
+    case 'close': D.panel = null; D.from = D.kind = null; break;
+    case 'touch': if (canPlan() && D.panel?.type === 'cmd') { touch(D.panel.id, w); return true; } break;
+    case 'best': if (canPlan()) bestHarvest(); sfx.pick(); break;
+    case 'ships': if (canPlan()) addShips(w, n); break;
+    case 'fleet': if (canPlan() && D.draft.sail[w]) { const f = D.draft.sail[w]; f[2] = Math.max(1, Math.min(spare(f[0], w), f[2] + n)); } break;
+    case 'unsail': if (canPlan()) D.draft.sail.splice(n, 1); break;
+    case 'kind': D.kind = D.kind === x.k ? null : x.k; break;
+    case 'push': if (canPlan()) { const o = Number(x.o), on = D.draft.turn.some(([a, b]) => a === o && b === n); push(o, on ? 0 : n); D.view = 1; sfx.pick(); } break;
+    case 'drop': if (canPlan()) D.draft[x.c] = blank()[x.c]; break;
+    case 'quick':
+      if (!canPlan()) break;
+      openCmd(x.c);
+      if (!roomFor(x.c) || x.c === 'raise') break;
+      if (x.c === 'sail') D.from = null;
+      touch(x.c, w);
+      return true;
+    case 'view': D.view = Number(x.k); sfx.tally(); break;
+    case 'house': { const s = Number(x.seat); D.panel = D.panel?.type === 'house' && D.panel.id === s ? null : { type: 'house', id: s }; break; }
+    case 'goals': D.panel = D.panel?.type === 'goals' ? null : { type: 'goals', id: 0 }; break;
+    case 'trade': if (planning()) D.panel = D.panel?.type === 'trade' ? null : { type: 'trade', id: 0 }; break;
+    case 'lock': lockIn(); break;
+    case 'unlock': send('unlock'); break;
+    case 'skip': skipPlay(); return true;
+    case 'center': D.scene?.recenter(); return true;
+    case 'takeover': send('takeover', { seat: Number(x.seat) }); break;
+    case 'deal': D.trade[x.r] = Math.max(-myHouse().stock[x.r], Math.min(9, D.trade[x.r] + n)); break;
+    case 'dealto': D.trade.to = x.seat; break;
+    case 'offer': {
+      const give = {}, get = {};
+      for (const r of RULES.resources) { if (D.trade[r] < 0) give[r] = -D.trade[r]; if (D.trade[r] > 0) get[r] = D.trade[r]; }
+      if (send('offer', { to: D.trade.to === '' ? null : Number(D.trade.to), give, get })) Object.assign(D.trade, { ore: 0, ice: 0, gas: 0 });
+      break;
+    }
+    case 'answer': send('answer', { id: Number(x.id), yes: !!x.yes }); break;
+    case 'bankres': D.bank[x.side] = x.r; break;
+    case 'bank': send('bank', { give: D.bank.give, get: D.bank.get }); sfx.chip(); break;
+    case 'pickhouse': ctx.send({ t: 'house', house: D.st.room.picks?.[D.st.me] === x.h ? null : x.h }); sfx.pick(); break;
+    case 'load': $('#sv-file').click(); return true;
+    case 'claim': { const s = Number(x.seat); ctx.send({ t: 'claim', seat: D.st.room.save?.claims[s] === D.st.me ? null : s }); break; }
+    case 'dropsave': ctx.send({ t: 'dropsave' }); break;
+    case 'save': ctx.send({ t: 'save' }); break;
+    case 'lobby': D.choosing = !D.choosing; break;
+    case 'reset-scores': if (window.confirm('Reset everyone\'s wins?')) ctx.send({ t: 'reset' }); break;
+    default: return false;
+  }
+  if (D?.st) render(D.st);
+  return true;
+}
+
+export function onKey(e) {
+  if (e.typing || !D?.G || !live()) return;
+  const i = '12345'.indexOf(e.key);
+  if (D.playing) { if (e.key === 'Escape' || e.key === ' ') { e.preventDefault(); skipPlay(); } return; }
+  if (i >= 0 && canPlan()) openCmd(RULES.commands[i]);
+  else if (e.key === 'Enter' && canPlan() && e.target.tagName !== 'BUTTON') lockIn();
+  else if (e.key === 'Escape') { D.panel = null; D.from = D.kind = null; } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && D.m.phase === 'plan') {
+    D.view = Math.max(0, Math.min(D.G.rounds - D.G.next + 1, D.view + (e.key === 'ArrowRight' ? 1 : -1)));
+    e.preventDefault();
+  } else return;
+  render(D.st);
+}
+
+export function tick(now) {
+  const m = D?.m;
+  if (!m || !live() || m.phase !== 'plan' || !m.deadline) return;
+  const left = Math.max(0, m.deadline - now), el = $('#sv-clock'), s = Math.ceil(left / 1000);
+  if (el) { setHTML(el, `<span class="sv-long">⏱ </span>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); el.classList.toggle('warn', s <= 15); }
+  if (!RULES || !D.G || !canPlan() || !D.st.room.settings.turn_seconds) return;
+  if (s === 15 && D.warned !== m.round) { D.warned = m.round; sfx.hurry(); }
+  // out of time: send whatever is on the board rather than lose it
+  if (left < 1600 && D.auto !== m.round && orders().length && !problem()) { D.auto = m.round; send('lock', { plan: orders() }); ctx.toast('Time! Your plan was locked in as it stood'); }
+}
+
+// ============================================================= saves
 function downloadSave(file, name) {
   try {
-    const blob = new Blob([JSON.stringify(file)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' })), a = document.createElement('a');
     a.href = url;
     a.download = name || 'sovereign-save.json';
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    ctx.toast(`💾 Saved ${name} — load it in the lobby of any Sovereign room to carry on`, 'ok');
-  } catch {
-    ctx.toast('Couldn\'t save the file on this device', 'err');
-  }
-}
-
-function toBase64(bytes) {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(s);
+    ctx.toast('💾 Saved. Load the file in any Sovereign lobby to carry on', 'ok');
+  } catch { ctx.toast('Couldn\'t save the file on this device', 'err'); }
 }
 
 async function onFile(input) {
   const file = input.files?.[0];
   input.value = '';
   if (!file || !D) return;
-  if (file.size > 8e6) { ctx.toast('That file is too big to be a Sovereign save', 'err'); return; }
-  let text;
+  const bad = () => ctx?.toast('That isn\'t a Sovereign save file', 'err');
+  if (file.size > 2e6) { bad(); return; }
+  let bytes, gz = false;
   try {
-    text = await file.text();
-    const doc = JSON.parse(text);
-    if (doc?.format !== 'felt-sovereign-save') throw new Error('format');
-  } catch {
-    ctx.toast('That isn\'t a Sovereign save file', 'err');
-    return;
-  }
-  let bytes = new TextEncoder().encode(text);
-  let gz = false;
-  if (window.CompressionStream) {
-    try {
-      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
-      bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    const text = await file.text();
+    if (JSON.parse(text)?.format !== 'felt-sovereign-save') { bad(); return; }
+    bytes = new TextEncoder().encode(text);
+    if (window.CompressionStream) {
+      bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
       gz = true;
-    } catch { gz = false; bytes = new TextEncoder().encode(text); }
-  }
-  const b64 = toBase64(bytes);
-  const size = 6000;
-  const parts = [];
-  for (let i = 0; i < b64.length; i += size) parts.push(b64.slice(i, i + size));
-  const id = Math.random().toString(36).slice(2, 10);
-  D.upload = { n: 0, of: parts.length };
-  render(D.st);
-  for (let i = 0; i < parts.length; i++) {
+    }
+  } catch { bad(); return; }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  const b64 = btoa(bin), size = 6000, of = Math.ceil(b64.length / size), id = Math.random().toString(36).slice(2, 10);
+  for (let i = 0; i < of; i++) {
     if (!D || !ctx) return;
-    if (!ctx.send({ t: 'loadpart', id, n: i, of: parts.length, gz, data: parts[i] })) { if (D) { D.upload = null; render(D.st); } return; }
-    D.upload = { n: i + 1, of: parts.length };
-    if (parts.length > 1) { setHTML($('#sv-upl'), uploadText()); await new Promise((r) => setTimeout(r, 125)); }
+    D.upload = { n: i, of };
+    if (D.st) render(D.st);
+    if (!ctx.send({ t: 'loadpart', id, n: i, of, gz, data: b64.slice(i * size, (i + 1) * size) })) break;
+    if (i > 20) await new Promise((r) => { setTimeout(r, 120); }); // stay under the server's message limit
   }
-  setTimeout(() => { if (D) { D.upload = null; render(D.st); } }, 1500);
+  if (D) { D.upload = null; if (D.st) render(D.st); }
 }
 
-function uploadText() {
-  const u = D.upload;
-  return u ? `Uploading the save… ${Math.round((u.n / u.of) * 100)}%` : '';
-}
-
-export function onError() {}
-
-function send(t, extra = {}) {
-  const m = D.m;
-  ctx.send({ t, ...(m && m.phase === 'play' ? { round: m.round } : {}), ...extra });
-}
-
-// ===================================================================== helpers
-function live(st) { return st.match && st.room.status !== 'lobby' ? st.match : null; }
-function color(seat) { return seat >= 0 ? (RULES?.colors?.[seat] || COLORS[seat % 8]) : '#9aa3ad'; }
-function player(seat) { return D.m?.players?.[seat] || null; }
-function mySeat() { return D.m ? D.m.me : -1; }
-function mine() { return D.m?.mine || null; }
-function myTurn() { return D.st?.legal?.kind === 'turn'; }
-function tribeOf(seat) { const p = player(seat); return p && RULES ? RULES.tribes[p.tribe] : null; }
-function uspec(k) { return RULES?.units?.[k] || { name: k, icon: '●', atk: 0, def: 0, hp: 1, mp: 1, rng: 1, ab: [] }; }
-function gold() { return mine()?.gold ?? 0; }
-function seatName(seat) { return seat < 0 ? 'The wilds' : esc(player(seat)?.name || '?'); }
-function tName(t) { return RULES?.terrain?.[t] || t; }
-function ico(s) { return `<span class="em">${s}</span>`; }
-function coin(n) { return `<b class="coin">${n}</b>`; }
-
-// ===================================================================== geometry
-function geo() {
-  const m = D.m;
-  if (!m) return null;
-  if (D.geo && D.geo.w === m.w && D.geo.h === m.h) return D.geo;
-  const w = m.w, h = m.h, n = w * h;
-  const cx = new Float32Array(n), cy = new Float32Array(n), nb = [];
-  for (let i = 0; i < n; i++) {
-    const x = i % w, y = (i / w) | 0;
-    cx[i] = SQ3 * (x + 0.5 * (y & 1)) + SQ3 / 2;
-    cy[i] = 1.5 * y + 1;
-    const cand = y & 1 ? [[x, y - 1], [x + 1, y - 1], [x - 1, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]
-      : [[x - 1, y - 1], [x, y - 1], [x - 1, y], [x + 1, y], [x - 1, y + 1], [x, y + 1]];
-    nb.push(cand.filter(([a, b]) => a >= 0 && b >= 0 && a < w && b < h).map(([a, b]) => b * w + a));
-  }
-  D.geo = { w, h, n, cx, cy, nb, ww: SQ3 * (w + 0.5) , hh: 1.5 * h + 0.5 };
-  return D.geo;
-}
-
-function toScreen(i) {
-  const g = D.geo;
-  const c = D.cam;
-  return [g.cx[i] * c.s + c.x, g.cy[i] * c.s + c.y];
-}
-
-function pickTile(sx, sy) {
-  const g = D.geo;
-  if (!g) return -1;
-  const c = D.cam;
-  const px = (sx - c.x) / c.s - SQ3 / 2;
-  const py = (sy - c.y) / c.s - 1;
-  const q = (SQ3 / 3) * px - py / 3;
-  const r = (2 / 3) * py;
-  let x = q, z = r, y = -x - z;
-  let rx = Math.round(x), ry = Math.round(y), rz = Math.round(z);
-  const dx = Math.abs(rx - x), dy = Math.abs(ry - y), dz = Math.abs(rz - z);
-  if (dx > dy && dx > dz) rx = -ry - rz; else if (dy > dz) ry = -rx - rz; else rz = -rx - ry;
-  const row = rz, col = rx + (row - (row & 1)) / 2;
-  if (col < 0 || row < 0 || col >= g.w || row >= g.h) return -1;
-  return row * g.w + col;
-}
-
-function hexPath(c2, x, y, s) {
-  c2.beginPath();
-  for (let k = 0; k < 6; k++) {
-    const a = (Math.PI / 180) * (60 * k - 30);
-    const px = x + s * Math.cos(a), py = y + s * Math.sin(a);
-    if (k) c2.lineTo(px, py); else c2.moveTo(px, py);
-  }
-  c2.closePath();
-}
-
-function hash(i) {
-  let x = (i + 1) * 2654435761;
-  x ^= x >>> 13;
-  return ((x >>> 0) % 1000) / 1000;
-}
-
-function centerOn(i, instant = true) {
-  const g = geo();
-  if (!g || i < 0) return;
-  D.cam.x = D.cw / 2 - g.cx[i] * D.cam.s;
-  D.cam.y = D.ch / 2 - g.cy[i] * D.cam.s;
-  clampCam();
-  if (instant) draw();
-}
-
-function clampCam() {
-  const g = D.geo;
-  if (!g) return;
-  const c = D.cam;
-  const mw = g.ww * c.s, mh = g.hh * c.s;
-  const padX = Math.min(D.cw * 0.6, mw), padY = Math.min(D.ch * 0.6, mh);
-  c.x = Math.max(-(mw - padX * 0.3), Math.min(D.cw - padX * 0.3, c.x));
-  c.y = Math.max(-(mh - padY * 0.3), Math.min(D.ch - padY * 0.3, c.y));
-}
-
-function zoomAt(f, sx, sy) {
-  const c = D.cam;
-  const s2 = Math.max(9, Math.min(80, c.s * f));
-  const k = s2 / c.s;
-  c.x = sx - (sx - c.x) * k;
-  c.y = sy - (sy - c.y) * k;
-  c.s = s2;
-  clampCam();
-  draw();
-}
-
-// ===================================================================== state
-export function onState(st, prev) {
-  D.st = st;
-  const m = live(st);
-  D.m = m;
-  if (!RULES) askRules();
-  if (!m) { D.lastFx = null; return; }
-  geo();
-  D.unitAt = new Map(m.units.map((u) => [u.t, u]));
-  D.cityAt = new Map(m.cities.map((c) => [c.t, c]));
-  if (D.sel?.kind === 'unit' && !m.units.some((u) => u.id === D.sel.id)) D.sel = null;
-  if (D.skipRound !== m.round) { D.skip.clear(); D.skipRound = m.round; }
-  if (D.target != null && !D.unitAt.has(D.target)) D.target = null;
-  // animations for what happened since the last snapshot
-  const pm = prev?.game === 'sovereign' && prev.match ? prev.match : null;
-  if (D.lastFx == null || !pm) {
-    D.lastFx = m.fx_n;
-  } else if (m.fx_n > D.lastFx) {
-    const fresh = m.fx.filter((f) => f.n > D.lastFx);
-    D.lastFx = m.fx_n;
-    playFx(fresh.slice(-24), m);
-  }
-  const turn = st.legal?.kind === 'turn';
-  if (turn && !D.wasTurn) {
-    ctx.yourTurn();
-    if (!D.cam) initCam();
-  }
-  D.wasTurn = turn;
-  if (pm && m.phase === 'over' && pm.phase !== 'over') (m.winners.includes(m.me) ? sfx.win : sfx.lose)();
-}
-
-function playFx(list, m) {
-  const now = performance.now();
-  let delay = 0;
-  for (const f of list) {
-    const at = now + delay;
-    switch (f.k) {
-      case 'move':
-        if (f.tiles.length > 1) D.anims.push({ k: 'move', uid: f.u, path: f.tiles, t0: at, dur: 130 * (f.tiles.length - 1) + 60 });
-        delay += 40;
-        break;
-      case 'atk': {
-        const [a, d] = f.tiles;
-        D.anims.push({ k: 'lunge', uid: f.a, from: a, to: d, t0: at, dur: 260 });
-        D.anims.push({ k: 'float', tile: d, text: `-${f.dmg}`, col: '#ff6b6b', t0: at + 160, dur: 1100 });
-        if (f.ret) D.anims.push({ k: 'float', tile: a, text: `-${f.ret}`, col: '#ffb36b', t0: at + 320, dur: 1100 });
-        if (f.kill) D.anims.push({ k: 'float', tile: d, text: '💀', col: '#fff', t0: at + 420, dur: 1200 });
-        D.anims.push({ k: 'flash', tile: d, col: 'rgba(255,90,90,', t0: at + 140, dur: 380 });
-        if (f.ao === m.me || f.do === m.me) (f.kill || f.die ? sfx.slam : sfx.clack)();
-        delay += 160;
-        break;
-      }
-      case 'cap':
-        D.anims.push({ k: 'flash', tile: f.tiles[0], col: 'rgba(255,215,90,', t0: at, dur: 900 });
-        D.anims.push({ k: 'float', tile: f.tiles[0], text: '🏳️ Captured', col: '#ffd76b', t0: at, dur: 1600 });
-        if (f.o === m.me) sfx.gain();
-        break;
-      case 'lvl':
-        D.anims.push({ k: 'float', tile: f.tiles[0], text: `Level ${f.lv}!`, col: '#8dffb0', t0: at, dur: 1500 });
-        D.anims.push({ k: 'flash', tile: f.tiles[0], col: 'rgba(120,255,170,', t0: at, dur: 700 });
-        break;
-      case 'train':
-        D.anims.push({ k: 'flash', tile: f.tiles[0], col: 'rgba(255,255,255,', t0: at, dur: 400 });
-        break;
-      case 'build': case 'feast':
-        D.anims.push({ k: 'float', tile: f.tiles[0], text: f.k === 'feast' ? '🍖 +1' : '✨', col: '#fff', t0: at, dur: 900 });
-        break;
-      case 'ruin':
-        D.anims.push({ k: 'float', tile: f.tiles[0], text: '🏺 Ruins!', col: '#ffd76b', t0: at, dur: 1500 });
-        break;
-      case 'wonder':
-        D.anims.push({ k: 'float', tile: f.tiles[0], text: `${WONDER_ICON[f.w] || '🏛️'} Wonder!`, col: '#ffd76b', t0: at, dur: 2000 });
-        break;
-      case 'pil':
-        D.anims.push({ k: 'float', tile: f.tiles[0], text: '🔥', col: '#ff9a5a', t0: at, dur: 1000 });
-        break;
-      case 'mend':
-        D.anims.push({ k: 'float', tile: f.tiles[0], text: '✚', col: '#8dffb0', t0: at, dur: 900 });
-        break;
-      case 'war':
-        if (f.a === m.me || f.b === m.me) { ctx.toast(`⚔️ ${f.a === m.me ? `You declared war on ${seatName(f.b)}` : `${seatName(f.a)} declared war on you`} — fighting starts next round`, 'err'); sfx.alarm(); }
-        break;
-      case 'rel':
-        if ((f.a === m.me || f.b === m.me) && f.to !== 'war') ctx.toast(`${f.to === 'ally' ? '🤝 Alliance' : '🕊️ Peace'} with ${seatName(f.a === m.me ? f.b : f.a)} is now in force`, 'ok');
-        break;
-      case 'fall':
-        ctx.toast(`💀 ${seatName(f.seat)} has fallen`, f.seat === m.me ? 'err' : '');
-        break;
-    }
-  }
-  startAnim();
-}
-
-function startAnim() {
-  if (!D.anims.length || D.raf) return;
-  const loop = () => {
-    if (!D) return;
-    D.raf = 0;
-    const now = performance.now();
-    D.anims = D.anims.filter((a) => now < a.t0 + a.dur);
-    draw(now);
-    if (D.anims.length) D.raf = requestAnimationFrame(loop);
-  };
-  D.raf = requestAnimationFrame(loop);
-}
-
-function initCam() {
-  const g = geo();
-  if (!g || !D.cw) return;
-  const small = D.cw < 560;
-  D.cam = { x: 0, y: 0, s: small ? 22 : 30 };
-  const m = D.m;
-  const home = m.cities.find((c) => c.o === m.me && c.cap) || m.cities.find((c) => c.o === m.me);
-  const u = m.units.find((x) => x.o === m.me);
-  const fit = Math.min(D.cw / g.ww, D.ch / g.hh);
-  if (!home && !u) { D.cam.s = Math.max(9, fit); centerOn(Math.floor(g.n / 2) + Math.floor(g.w / 2), false); return; }
-  centerOn(home ? home.t : u.t, false);
-}
-
-// ===================================================================== render
-export function render(st) {
-  D.st = st;
-  const m = live(st);
-  D.m = m;
-  renderPills(st);
-  const lobby = !m;
-  $('#sv-lobby').classList.toggle('hidden', !lobby);
-  $('#sv-wrap').classList.toggle('lobby', lobby);
-  if (lobby) {
-    renderLobby(st);
-    setHTML($('#sv-hud'), '');
-    $('#sv-perk').classList.add('hidden');
-    renderSide(st);
-    renderDock(st);
-    clearCanvas();
-    return;
-  }
-  if (!D.cam) initCam();
-  renderHud(st);
-  renderPerk(st);
-  renderSide(st);
-  renderDock(st);
-  draw();
-}
-
-function renderPills(st) {
-  const m = live(st);
-  const pill = $('#sv-pill');
-  const gp = $('#sv-gold');
-  if (!m) {
-    const s = st.room.settings;
-    pill.textContent = `${VICTORY[s.victory]} · ${s.map_size ? SIZE[s.map_size] : 'Auto'} ${WORLD[s.map_type]}`;
-    gp.textContent = `${s.ai} AI`;
-    return;
-  }
-  pill.textContent = m.phase === 'over' ? `Game over · round ${m.round_no}` : `Round ${m.round_no}${m.rounds ? ` / ${m.rounds}` : ''}`;
-  const me = mine();
-  gp.innerHTML = me ? `🪙 ${me.gold} <span class="zero">+${me.income}</span>` : '👁 Watching';
-}
-
-// ----------------------------------------------------------------- lobby
-function renderLobby(st) {
-  const r = st.room;
-  const s = r.settings;
-  const picks = r.picks || {};
-  const teams = s.teams || 0;
-  const myPick = picks[st.me] || 'random';
-  const tribes = RULES ? Object.entries(RULES.tribes) : [];
-  const cards = tribes.map(([id, t]) => {
-    const taken = st.players.filter((p) => p.id !== st.me && picks[p.id] === id).map((p) => p.name);
-    const uniq = RULES.units[t.unique[1]];
-    return `<button class="sv-tribe${myPick === id ? ' on' : ''}" data-g="tribe" data-k="${id}">
-      <span class="em big">${t.emblem}</span>
-      <span class="tn">${esc(t.name)}</span>
-      <span class="ta"><b>${esc(t.ability)}:</b> ${esc(t.text)}</span>
-      <span class="tm">Starts with ${esc(RULES.techs[t.tech].name)} · ${ico(uniq.icon)} ${esc(uniq.name)}</span>
-      ${taken.length ? `<span class="tt">Also: ${esc(taken.join(', '))}</span>` : ''}
-    </button>`;
-  }).join('');
-  const rand = `<button class="sv-tribe rnd${myPick === 'random' ? ' on' : ''}" data-g="tribe" data-k="random"><span class="em big">🎲</span><span class="tn">Random</span><span class="ta">Let fate decide.</span></button>`;
-  const teamRow = teams ? `<div class="sv-teams"><span>Your team:</span>${Array.from({ length: teams }, (_, k) => `<button class="btn small${(r.team_picks?.[st.me] || 0) === k + 1 ? ' primary' : ''}" data-g="team" data-k="${k + 1}">Team ${k + 1}</button>`).join('')}<button class="btn small ghost${!r.team_picks?.[st.me] ? ' primary' : ''}" data-g="team" data-k="0">Any</button></div>` : '';
-  const who = st.players.map((p) => {
-    const t = picks[p.id] && RULES ? RULES.tribes[picks[p.id]] : null;
-    const tm = teams ? ` · team ${r.team_picks?.[p.id] || '?'}` : '';
-    return `<li><span class="em">${t ? t.emblem : '🎲'}</span> <b>${esc(p.name)}</b>${p.id === st.me ? ' (you)' : ''} — ${t ? esc(t.name) : 'random tribe'}${tm}</li>`;
-  }).join('') + (s.ai ? `<li><span class="em">🤖</span> ${s.ai} AI ${s.ai === 1 ? 'tribe' : 'tribes'} (${['easy', 'normal', 'hard'][s.ai_level]})</li>` : '');
-  const host = ctx.isHost(st);
-  const loader = host ? `<div class="sv-loadrow"><label class="btn small ghost sv-loadbtn">📂 Load a saved game<input type="file" id="sv-file" accept=".json,application/json" hidden></label><span class="zero small" id="sv-upl">${uploadText()}</span></div>` : '';
-  if (r.save) {
-    setHTML($('#sv-lobby'), `
-      <div class="sv-lobby-in">
-        <div class="sv-logo">SOVEREIGN</div>
-        <div class="sv-sub">Room ${esc(r.code)} · invite friends with this code</div>
-        ${savePanel(st)}
-        ${loader}
-      </div>`);
-    return;
-  }
-  setHTML($('#sv-lobby'), `
-    <div class="sv-lobby-in">
-      <div class="sv-logo">SOVEREIGN</div>
-      <div class="sv-sub">${VICTORY[s.victory]} · ${s.map_size ? SIZE[s.map_size] : 'Auto-sized'} ${WORLD[s.map_type]} · ${s.peace_start ? 'peace until war is declared' : 'everyone at war'}${teams ? ` · ${teams} teams` : ''}</div>
-      ${ctx.lobbyBox(st)}
-      ${loader}
-      <h3>Choose your tribe</h3>
-      ${RULES ? `<div class="sv-tribes">${cards}${rand}</div>` : '<p class="zero">Loading tribes…</p>'}
-      ${teamRow}
-      <h3>At the table</h3>
-      <ul class="sv-who">${who}</ul>
-    </div>`);
-}
-
-function savePanel(st) {
-  const sv = st.room.save;
-  const claims = sv.claims || {};
-  const byPlayer = Object.fromEntries(Object.entries(claims).map(([t, p]) => [p, t]));
-  const mineClaim = byPlayer[st.me];
-  const rows = sv.tribes.map((t) => {
-    const tr = RULES?.tribes?.[t.tribe];
-    const who = claims[t.id];
-    const whoName = who ? ctx.nameOf(who, st) : null;
-    let act = '';
-    if (!t.alive) act = '<span class="zero small">fallen</span>';
-    else if (who === st.me) act = '<button class="btn small ghost" data-g="claim" data-k="">Not me</button>';
-    else if (!who) act = `<button class="btn small${mineClaim ? ' ghost' : ' primary'}" data-g="claim" data-k="${esc(t.id)}">This is me</button>`;
-    const note = !t.alive ? '' : who ? `<b>${esc(whoName)}</b>` : (t.human ? '<span class="zero">AI takes over unless claimed</span>' : '<span class="zero">AI</span>');
-    return `<div class="sv-saverow${!t.alive ? ' dead' : ''}"><span class="em">${tr ? tr.emblem : '●'}</span><span class="sn"><b>${esc(t.name)}</b> <small class="zero">${tr ? esc(tr.name) : ''}${t.human ? '' : ' · AI'}</small></span><span class="sw">${note}</span>${act}</div>`;
-  }).join('');
-  const s = sv.settings || {};
-  const host = ctx.isHost(st);
-  const claimed = Object.keys(claims).length;
-  return `<div class="sv-savebox">
-    <h3>📂 Saved game · round ${sv.round}</h3>
-    <div class="zero small">${sv.w}×${sv.h} · ${VICTORY[s.victory || 0]}${s.teams ? ` · ${s.teams} teams` : ''}${sv.saved_at ? ` · saved ${esc(sv.saved_at.replace('T', ' ').replace('Z', ' UTC'))}` : ''}</div>
-    <div class="sv-saverows">${rows}</div>
-    <div class="zero small">Everyone taps <b>This is me</b> on their old tribe. Tribes nobody claims are played by the AI.</div>
-    ${host ? `<div class="sv-acts"><button class="btn primary" data-act="start" ${claimed ? '' : 'disabled'}>▶ Resume the game</button><button class="btn ghost small" data-g="dropsave">Put the save away</button></div>` : '<div class="zero small">Waiting for the host to resume the game.</div>'}
-  </div>`;
-}
-
-// ----------------------------------------------------------------- HUD: turn order
-function renderHud(st) {
-  const m = D.m;
-  if (m.phase === 'over') { setHTML($('#sv-hud'), ''); return; }
-  const active = new Set(m.active);
-  const done = new Set(m.done);
-  const chips = m.slots.map((slot, k) => {
-    const inner = slot.map((seat) => {
-      const p = player(seat);
-      const t = tribeOf(seat);
-      const cls = ['sv-chip', active.has(seat) ? 'on' : '', done.has(seat) ? 'done' : '', seat === m.me ? 'me' : '', !p?.alive ? 'dead' : ''].join(' ');
-      return `<span class="${cls}" data-id="${esc(p?.id || '')}" style="--c:${color(seat)}" title="${esc(p?.name || '')}">${t ? t.emblem : '●'}<i>${esc((p?.name || '?').slice(0, 10))}</i>${done.has(seat) ? '✓' : ''}</span>`;
-    }).join('');
-    return `<span class="sv-slot${k === m.slot ? ' cur' : ''}">${inner}</span>`;
-  }).join('<span class="sv-arrow">›</span>');
-  const crown = m.crown && m.crown.holder >= 0 ? `<span class="sv-crownpill" style="--c:${color(m.crown.holder)}">👑 ${esc(player(m.crown.holder)?.name || '')} · ${Math.max(0, m.crown.need - (m.round_no - m.crown.since))} rounds to go</span>` : '';
-  setHTML($('#sv-hud'), `<div class="sv-order">${chips}</div>${crown}`);
-}
-
-function renderPerk(st) {
-  const box = $('#sv-perk');
-  const m = D.m;
-  const c = myTurn() ? m.cities.find((x) => x.o === m.me && x.pend && x.pend.length) : null;
-  if (!c || !RULES) { box.classList.add('hidden'); setHTML(box, ''); return; }
-  box.classList.remove('hidden');
-  const opts = c.pend[0].map((k) => {
-    const p = RULES.perks[k];
-    return `<button class="sv-perkbtn" data-g="perk" data-c="${c.id}" data-k="${k}"><span class="em">${p.icon}</span><b>${esc(p.name)}</b><small>${esc(p.text)}</small></button>`;
-  }).join('');
-  setHTML(box, `<div class="sv-perkh">🎉 <b>${esc(c.n)}</b> reached level ${c.lv - c.pend.length + 1} — pick a reward</div><div class="sv-perkopts">${opts}</div>`);
-}
-
-// ----------------------------------------------------------------- side panel
-function renderSide(st) {
-  const m = D.m;
-  if (!m) {
-    setHTML($('#sv-tabs'), '');
-    setHTML($('#sv-pane'), `<div class="sv-help">${helpHTML()}</div>`);
-    return;
-  }
-  const offers = (mine()?.offers || []).filter((o) => o.to === m.me).length;
-  const tabs = [['sel', 'Selected'], ['tech', 'Tech'], ['tribes', `Tribes${offers ? ` <b class="dot">${offers}</b>` : ''}`]];
-  setHTML($('#sv-tabs'), tabs.map(([k, l]) => `<button class="sv-tab${D.tab === k ? ' on' : ''}" data-g="tab" data-k="${k}">${l}</button>`).join(''));
-  let html = '';
-  if (!RULES) html = '<p class="zero">Loading…</p>';
-  else if (D.tab === 'tech') html = techHTML();
-  else if (D.tab === 'tribes') html = tribesHTML();
-  else html = selHTML();
-  setHTML($('#sv-pane'), html);
-}
-
-function helpHTML() {
-  return `<h3>How it plays</h3>
-    <ul class="sv-list">
-      <li>🏳️ <b>Capture villages</b> with your units — they become your cities.</li>
-      <li>🌾 <b>Grow cities</b> by harvesting food, building farms, mines and more inside your borders.</li>
-      <li>📜 <b>Research</b> a tech tree of 30 discoveries; your tribe has its own start, ability and unique unit.</li>
-      <li>⚔️ <b>Declare war</b> to fight — it starts next round. Tribes at peace move at the same time.</li>
-      <li>👑 Win by conquest, by holding the Crown, or on score.</li>
-    </ul>
-    <p class="zero">Full guide: docs/sovereign.md on GitHub.</p>`;
-}
-
-// ---- selection panel
-function selHTML() {
-  const m = D.m;
-  const sel = D.sel;
-  if (m.phase === 'over') return overviewHTML();
-  if (!sel) return overviewHTML();
-  if (sel.kind === 'unit') {
-    const u = m.units.find((x) => x.id === sel.id);
-    return u ? unitHTML(u) : overviewHTML();
-  }
-  if (sel.kind === 'city') {
-    const c = m.cities.find((x) => x.id === sel.id);
-    return c ? cityHTML(c) : overviewHTML();
-  }
-  return tileHTML(sel.t);
-}
-
-function overviewHTML() {
-  const m = D.m;
-  const me = mine();
-  if (!me) {
-    const p = player(m.me);
-    return `<div class="sv-card"><h3>${p && !p.alive ? '💀 Your tribe has fallen' : '👁 Watching'}</h3><p class="zero">The fog is lifted for you. Tap anything on the map to inspect it.</p></div>${saveCard()}${scoreTable()}`;
-  }
-  const parts = me.parts || {};
-  const cities = m.cities.filter((c) => c.o === m.me).sort((a, b) => b.lv - a.lv);
-  const ready = readyUnits();
-  const t = tribeOf(m.me);
-  return `<div class="sv-card">
-      <h3>${t ? t.emblem : ''} ${esc(player(m.me)?.name || '')} <small class="zero">${t ? esc(t.name) : ''}</small></h3>
-      <div class="sv-stats"><span>🪙 <b>${me.gold}</b> gold</span><span>+${me.income} a turn</span><span>⚔️ ${me.army}/${me.cap} units</span></div>
-      <div class="zero small">Income: cities ${parts.cities || 0} · buildings ${parts.buildings || 0}${parts.other ? ` · other ${parts.other}` : ''}</div>
-      ${t ? `<div class="small"><b>${esc(t.ability)}:</b> ${esc(t.text)}</div>` : ''}
-    </div>
-    ${myTurn() && ready.length ? `<div class="sv-card"><b>${plural(ready.length, 'unit')}</b> can still act. <button class="btn small" data-g="next">Next unit</button></div>` : ''}
-    ${saveCard()}
-    <div class="sv-card"><h4>Your cities</h4>${cities.length ? cities.map((c) => `<button class="sv-row" data-g="goto" data-t="${c.t}" data-c="${c.id}"><span>${c.cap ? '👑 ' : ''}${esc(c.n)}</span><span class="zero">lv ${c.lv} · ${c.pop}/${c.need}${c.pend?.length ? ' · 🎉' : ''}${c.sieged ? ' · ⚠️ besieged' : ''}</span></button>`).join('') : '<p class="zero">None</p>'}</div>
-    <p class="zero small">Tap a unit, city or tile on the map. Drag to pan, pinch or scroll to zoom. Keys: <b>N</b> next unit · <b>E</b> end turn · <b>Esc</b> deselect.</p>`;
-}
-
-function saveCard() {
-  const st = D.st;
-  if (!ctx.isHost(st) || D.m.phase !== 'play') return '';
-  const last = st.room.last_saved;
-  return `<div class="sv-card sv-savecard"><div><b>💾 Save the game</b><div class="zero small">${last ? `Last saved at round ${last}.` : 'Not saved yet.'} Load the file in any Sovereign lobby to carry on later.</div></div><button class="btn small" data-g="save">Save</button></div>`;
-}
-
-function scoreTable() {
-  const m = D.m;
-  const rows = [...m.players].sort((a, b) => b.score - a.score).map((p) => `<tr><td><span class="dotc" style="--c:${color(p.seat)}"></span>${esc(p.name)}</td><td>${p.alive ? p.cities : '💀'}</td><td>${p.score}</td></tr>`).join('');
-  return `<table class="sv-table"><thead><tr><th>Tribe</th><th>Cities</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table>`;
-}
-
-function readyUnits() {
-  const m = D.m;
-  const can = mine()?.can || {};
-  return m.units.filter((u) => u.o === m.me && can[u.id] && (can[u.id].mv || can[u.id].atk || can[u.id].cap) && !D.skip.has(u.id));
-}
-
-function statLine(spec, u) {
-  const atk = spec.atk + (u?.atkb || 0);
-  return `<div class="sv-stats"><span title="Attack">⚔️ ${atk}</span><span title="Defence">🛡️ ${spec.def}</span><span title="Health">❤️ ${u ? `${u.hp}/${u.mhp}` : spec.hp}</span><span title="Moves">👣 ${spec.mp}</span>${spec.rng > 1 ? `<span title="Range">🎯 ${spec.rng}</span>` : ''}</div>`;
-}
-
-function unitHTML(u) {
-  const m = D.m;
-  const spec = uspec(u.k);
-  const mineU = u.o === m.me;
-  const owner = u.o < 0 ? 'The wilds' : esc(player(u.o)?.name || '');
-  const can = mineU ? mine()?.can?.[u.id] || {} : {};
-  const ab = spec.ab.map((a) => `<li>${esc(RULES.ab[a] || a)}</li>`).join('');
-  const acts = [];
-  let preview = '';
-  if (mineU && myTurn()) {
-    if (D.target != null) {
-      const row = (can.atk || []).find((a) => a[0] === D.target);
-      const foe = D.unitAt.get(D.target);
-      if (row && foe) {
-        preview = `<div class="sv-preview">Attack ${seatName(foe.o)}'s ${esc(uspec(foe.k).name)}: deal <b>${row[1]}</b>${row[3] ? ' — <b class="good">destroys it</b>' : ''}${row[2] ? `, take <b>${row[2]}</b> back${row[4] ? ' — <b class="bad">yours dies</b>' : ''}` : ', no counter-attack'}</div>`;
-        acts.push(`<button class="btn primary" data-g="attack">⚔️ Attack</button>`);
-      }
-    }
-    if (can.cap) acts.push('<button class="btn primary" data-g="capture">🏳️ Capture city</button>');
-    if (can.pil) acts.push('<button class="btn" data-g="pillage">🔥 Pillage</button>');
-    if (can.mend) acts.push('<button class="btn" data-g="mend">🩹 Heal neighbours</button>');
-    if (can.promo) acts.push(...can.promo.map((k) => `<button class="btn" data-g="promote" data-k="${k}">⭐ ${esc(RULES.promos[k].name)} <small>${esc(RULES.promos[k].text)}</small></button>`));
-    if (can.mv || can.atk) acts.push(`<button class="btn ghost small" data-g="skip">Skip this turn</button>`);
-  }
-  if (mineU) acts.push('<button class="btn ghost small danger" data-g="disband">Disband</button>');
-  const status = mineU ? [u.fresh ? 'new — acts next turn' : '', u.emb ? 'embarked' : '', u.fort ? 'dug in (+25% defence)' : '', u.kills ? `${plural(u.kills, 'kill')}` : '', (u.promos || []).map((k) => RULES.promos[k]?.name).join(', '), `moves ${Math.floor((u.mp || 0) / 2)}${(u.mp || 0) % 2 ? '½' : ''}/${(u.mmp || 0) / 2}`].filter(Boolean).join(' · ') : (u.emb ? 'embarked' : '');
-  return `<div class="sv-card"><h3>${ico(spec.icon)} ${esc(spec.name)} <small class="zero">${owner}</small></h3>
-    ${statLine(spec, u)}${status ? `<div class="zero small">${esc(status)}</div>` : ''}
-    ${ab ? `<ul class="sv-abs">${ab}</ul>` : ''}
-    ${preview}
-    ${mineU && myTurn() && !(can.mv || can.atk || can.cap || can.pil || can.mend || can.promo) ? '<div class="zero small">Done for this turn.</div>' : ''}
-    ${mineU && myTurn() && (can.mv || can.atk) ? '<div class="zero small">Tap a lit tile to move, a red ring to attack.</div>' : ''}
-    <div class="sv-acts">${acts.join('')}</div></div>
-    ${tileHTML(u.t, true)}`;
-}
-
-function cityHTML(c) {
-  const m = D.m;
-  const own = c.o === m.me;
-  const owner = c.o < 0 ? (c.crown ? 'Unclaimed — guarded by a Titan' : 'Free village — capture it!') : esc(player(c.o)?.name || '');
-  let html = `<div class="sv-card"><h3>${c.crown ? '👑' : c.cap ? '🏛️' : '🏠'} ${esc(c.n)} <small class="zero">${owner}</small></h3>
-    <div class="sv-stats"><span>Level <b>${c.lv}</b></span>${c.walls ? '<span>🧱 Walls</span>' : ''}${own ? `<span>Pop ${c.pop}/${c.need}</span>` : ''}</div>`;
-  if (own) {
-    html += `<div class="sv-pop">${Array.from({ length: c.need }, (_, k) => `<i class="${k < c.pop ? 'on' : ''}"></i>`).join('')}</div>`;
-    if (c.sieged) html += '<div class="bad small">⚠️ An enemy holds the city: no gold, no training.</div>';
-    if (c.perks?.length) html += `<div class="small zero">${c.perks.map((k) => `${RULES.perks[k].icon} ${esc(RULES.perks[k].name)}`).join(' · ')}</div>`;
-    if (c.crown) html += `<div class="small">👑 Hold the Crown for ${RULES.crown_hold} rounds to win.</div>`;
-  } else if (c.crown) {
-    html += `<div class="small">👑 Whoever holds the Crown for ${RULES.crown_hold} rounds wins.</div>`;
-  }
-  html += '</div>';
-  if (own && myTurn()) {
-    const opts = mine()?.train?.[c.id] || {};
-    const btns = Object.entries(opts).map(([k, why]) => {
-      const s = uspec(k);
-      return `<button class="sv-unitbtn" data-g="train" data-c="${c.id}" data-k="${k}" ${why ? `disabled title="${esc(why)}"` : ''}>
-        <span class="em">${s.icon}</span><span class="un">${esc(s.name)}</span><span class="uc">${coin(s.cost)}</span>
-        <span class="us">⚔${s.atk} 🛡${s.def} ❤${s.hp} 👣${s.mp}${s.rng > 1 ? ` 🎯${s.rng}` : ''}</span></button>`;
-    }).join('');
-    const blocked = Object.values(opts).find((w) => w && w !== 'Not enough gold');
-    html += `<div class="sv-card"><h4>Train <small class="zero">(${mine().army}/${mine().cap} units)</small></h4>
-      ${c.tr ? '<div class="zero small">Already trained a unit this turn.</div>' : blocked ? `<div class="zero small">${esc(blocked)}</div>` : ''}
-      <div class="sv-units">${btns}</div></div>`;
-    if (mine().techs.includes('festivals')) {
-      html += `<div class="sv-card"><button class="btn small" data-g="feast" data-c="${c.id}" ${c.fed || gold() < c.feast ? 'disabled' : ''}>🍖 Hold a feast — ${coin(c.feast)} for +1 pop</button>${c.fed ? ' <span class="zero small">done this turn</span>' : ''}</div>`;
-    }
-  }
-  return html + tileHTML(c.t, true);
-}
-
-function tileHTML(t, compact = false) {
-  const m = D.m;
-  const ter = m.terrain[t];
-  if (ter === ' ' || ter == null) return compact ? '' : '<div class="sv-card"><h3>☁️ Unexplored</h3><p class="zero">Send a unit to find out what lies here.</p></div>';
-  const res = m.res[t];
-  const imp = m.imp[t];
-  const own = m.own[t];
-  const ownerSeat = own === '.' ? -1 : Number(own);
-  const bits = [tName(ter)];
-  if (res) bits.push(`${RES_ICON[res]} ${RULES.res[res].name}`);
-  if (imp) bits.push(imp.startsWith('w:') ? `${WONDER_ICON[imp.slice(2)]} ${RULES.wonders[imp.slice(2)].name}` : `${IMP_ICON[imp] || ''} ${RULES.builds[imp]?.name || imp}`);
-  if (m.roads.includes(t)) bits.push('🛤️ Road');
-  if (m.ruins.includes(t)) bits.push('🏺 Ruins (step on them)');
-  if (m.lairs.includes(t)) bits.push('🐾 Beast lair (+8 gold if cleared)');
-  let html = `<div class="sv-card"><h4>${compact ? 'Tile' : `${tName(ter)}`} <small class="zero">${ownerSeat >= 0 ? `${seatName(ownerSeat)}'s land` : 'unclaimed'}</small></h4><div class="small">${bits.map(esc).join(' · ')}</div>`;
-  const foe = !compact && D.unitAt.get(t);
-  if (foe && foe.o !== m.me) html += `<div class="small">${ico(uspec(foe.k).icon)} ${seatName(foe.o)}'s ${esc(uspec(foe.k).name)} · ❤️ ${foe.hp}/${foe.mhp}</div>`;
-  const opts = myTurn() ? mine()?.builds?.[String(t)] : null;
-  if (opts?.length) {
-    html += `<div class="sv-builds">${opts.map((k) => buildBtn(t, k)).join('')}</div>`;
-  } else if (!compact && ownerSeat === m.me && myTurn()) {
-    html += '<div class="zero small">Nothing to build here right now — new techs unlock more.</div>';
-  }
-  return html + '</div>';
-}
-
-function buildBtn(t, k) {
-  if (k.startsWith('w:')) {
-    const w = RULES.wonders[k.slice(2)];
-    return `<button class="sv-buildbtn wonder" data-g="build" data-t="${t}" data-k="${k}" ${gold() < w.cost ? 'disabled' : ''}><span class="em">${w.icon}</span><b>${esc(w.name)}</b> ${coin(w.cost)}<small>Wonder · ${esc(w.text)}</small></button>`;
-  }
-  const b = RULES.builds[k];
-  const eff = [b.pop ? `+${b.pop} pop` : '', b.gold ? `+${b.gold} gold a turn` : '', b.gain ? `+${b.gain} gold now` : '',
-    k === 'mill' ? '+1 pop per farm next to it' : '', k === 'sawmill' ? '+1 pop per lumber camp next to it' : '',
-    k === 'forge' ? '+1 gold a turn per mine next to it' : '', k === 'market' ? '+1 gold a turn per building next to it' : '',
-    k === 'fort' ? 'units here defend ×2' : '', k === 'road' ? 'faster moves; links cities' : ''].filter(Boolean).join(', ');
-  return `<button class="sv-buildbtn" data-g="build" data-t="${t}" data-k="${k}" ${gold() < b.cost ? 'disabled' : ''}><span class="em">${b.icon}</span><b>${esc(b.name)}</b> ${b.cost ? coin(b.cost) : '<b class="coin">free</b>'}<small>${esc(eff)}</small></button>`;
-}
-
-// ---- tech tree
-function techHTML() {
-  const me = mine();
-  const known = new Set(me?.techs || []);
-  const costs = me?.costs || {};
-  const T = RULES.techs;
-  const cell = (id, cls) => {
-    const t = T[id];
-    const k = known.has(id);
-    const cost = costs[id];
-    const state = k ? 'known' : cost != null ? (gold() >= cost ? 'can' : 'avail') : 'locked';
-    return `<button class="sv-tech ${cls} ${state}${D.techSel === id ? ' sel' : ''}" data-g="tech" data-k="${id}"><b>${esc(t.name)}</b><span>${k ? '✓' : cost != null ? coin(cost) : '🔒'}</span></button>`;
-  };
-  let detail = '';
-  if (D.techSel && T[D.techSel]) {
-    const t = T[D.techSel];
-    const cost = costs[D.techSel];
-    const k = known.has(D.techSel);
-    const units = Object.entries(RULES.units).filter(([, u]) => u.tech === D.techSel).map(([, u]) => `${u.icon} ${u.name}`).join(', ');
-    detail = `<div class="sv-card sv-techd"><h4>${esc(t.name)} <small class="zero">tier ${t.tier}${t.req ? ` · after ${esc(T[t.req].name)}` : ''}</small></h4>
-      <div class="small">${esc(t.text)}</div>${units ? `<div class="small zero">Units: ${esc(units)}</div>` : ''}
-      ${k ? '<div class="good small">✓ Known</div>' : cost != null ? `<button class="btn primary small" data-g="research" data-k="${D.techSel}" ${!myTurn() || gold() < cost ? 'disabled' : ''}>📜 Research — ${coin(cost)}</button>${!myTurn() ? ' <span class="zero small">on your turn</span>' : ''}` : `<div class="zero small">🔒 Needs ${esc(T[t.req].name)} first</div>`}</div>`;
-  }
-  const branches = Object.entries(RULES.branches).map(([b, info]) => {
-    const ids = Object.keys(T).filter((id) => T[id].branch === b);
-    const t1 = ids.find((id) => T[id].tier === 1);
-    const t2 = ids.filter((id) => T[id].tier === 2);
-    const rows = t2.map((id, k) => cell(id, `t2 r${k + 1}`) + (ids.filter((x) => T[x].req === id).map((x) => cell(x, `t3 r${k + 1}`)).join(''))).join('');
-    return `<div class="sv-branch"><div class="sv-bh">${info.icon} ${esc(info.name)}</div><div class="sv-tree">${cell(t1, 't1')}${rows}</div></div>`;
-  }).join('');
-  const note = me ? `<div class="zero small">Costs rise with every city you own. Techs a tribe you've met already knows are 25% cheaper.</div>` : '';
-  return `${detail}${branches}${note}`;
-}
-
-// ---- tribes & diplomacy
-function tribesHTML() {
-  const m = D.m;
-  const me = mine();
-  const offers = me?.offers || [];
-  const pend = m.pending || [];
-  const rows = m.players.map((p) => {
-    const t = RULES.tribes[p.tribe];
-    const meRow = p.seat === m.me;
-    const rel = p.rel;
-    const [ri, rl] = REL[rel] || ['', ''];
-    const inc = offers.find((o) => o.from === p.seat && o.to === m.me);
-    const out = offers.find((o) => o.from === m.me && o.to === p.seat);
-    const pc = pend.find((x) => (x.a === p.seat && x.b === m.me) || (x.b === p.seat && x.a === m.me));
-    const btns = [];
-    if (!meRow && me && p.alive && m.phase === 'play') {
-      if (inc) {
-        btns.push(`<div class="sv-offer">${inc.kind === 'peace' ? '🕊️ Offers peace' : '🤝 Offers an alliance'} <button class="btn small primary" data-g="respond" data-o="${inc.id}" data-yes="1">Accept</button><button class="btn small ghost" data-g="respond" data-o="${inc.id}" data-yes="0">Decline</button></div>`);
-      }
-      if (pc) btns.push(`<span class="zero small">From next round: ${pc.to === 'war' ? '⚔️ war' : pc.to === 'ally' ? '🤝 alliance' : '🕊️ peace'}</span>`);
-      else if (rel === 'peace') {
-        if (p.truce > m.round_no) btns.push(`<span class="zero small">Truce until round ${p.truce}</span>`);
-        else btns.push(`<button class="btn small danger" data-g="war" data-id="${esc(p.id)}">⚔️ Declare war</button>`);
-        if (!out) btns.push(`<button class="btn small" data-g="propose" data-id="${esc(p.id)}" data-k="alliance">🤝 Propose alliance</button>`);
-      } else if (rel === 'war') {
-        if (!out) btns.push(`<button class="btn small" data-g="propose" data-id="${esc(p.id)}" data-k="peace">🕊️ Propose peace</button>`);
-      } else if (rel === 'ally' && !(m.teams && p.team === player(m.me)?.team)) {
-        btns.push(`<button class="btn small ghost" data-g="unally" data-id="${esc(p.id)}">💔 End alliance</button>`);
-      }
-      if (out) btns.push(`<span class="zero small">Waiting for an answer to your ${out.kind === 'peace' ? 'peace' : 'alliance'} offer…</span>`);
-    }
-    const tags = [meRow ? 'you' : '', p.ai ? (p.left ? 'AI (took over)' : 'AI') : '', m.teams ? `team ${p.team}` : '', !p.alive ? 'fallen' : ''].filter(Boolean).join(' · ');
-    return `<div class="sv-tribe-row${!p.alive ? ' dead' : ''}" style="--c:${color(p.seat)}">
-      <div class="trh"><span class="em">${t.emblem}</span><b>${esc(p.name)}</b><small class="zero">${esc(t.name)}${tags ? ` · ${esc(tags)}` : ''}</small>${!meRow && rel ? `<span class="rel ${rel}">${ri} ${rl}</span>` : ''}</div>
-      <div class="trs zero small">🏆 ${p.score} · 🏙️ ${p.cities} · 📜 ${p.techs}${!p.met && !meRow ? ' · not met yet' : ''}</div>
-      ${btns.length ? `<div class="sv-acts">${btns.join('')}</div>` : ''}
-    </div>`;
-  }).join('');
-  const wonders = Object.entries(m.wonders || {}).map(([w, seat]) => `${WONDER_ICON[w]} ${esc(RULES.wonders[w].name)} — ${seat >= 0 ? seatName(seat) : 'ruined'}`).join('<br>');
-  return `<div class="zero small sv-dipnote">War, peace and alliances take effect at the start of the next round. Tribes at peace can't cross each other's borders, and move at the same time.</div>${rows}${wonders ? `<div class="sv-card"><h4>Wonders of the world</h4><div class="small">${wonders}</div></div>` : ''}`;
-}
-
-// ----------------------------------------------------------------- dock
-function renderDock(st) {
-  const m = D.m;
-  const status = $('#sv-status');
-  const acts = $('#sv-actions');
-  if (!m) {
-    const saved = st.room.save;
-    const lobbyish = st.room.status !== 'playing';
-    if (saved && lobbyish) {
-      setHTML(status, '<span>Claim your tribe from the saved game</span>');
-      setHTML(acts, ctx.isHost(st) ? '<button class="btn primary" data-act="start">▶ Resume the game</button>' : '');
-      return;
-    }
-    setHTML(status, st.room.status === 'lobby' ? (ctx.isHost(st) ? '<span>Pick your tribe, then start when everyone\'s in</span>' : '<span>Pick your tribe — waiting for the host to start</span>') : '');
-    setHTML(acts, ctx.isHost(st) && st.room.status === 'lobby' ? `<button class="btn primary" data-act="start">${esc(meta.startLabel)}</button>` : '');
-    return;
-  }
-  if (m.phase === 'over') {
-    setHTML(status, `<span>👑 ${m.winners.map((s) => seatName(s)).join(' & ') || 'Nobody'} ${esc(m.end_reason || 'won')}</span>`);
-    setHTML(acts, ctx.isHost(st) ? '<button class="btn primary" data-act="start">Play again</button>' : '');
-    return;
-  }
-  const waiting = m.active.filter((s) => !m.done.includes(s)).map((s) => seatName(s));
-  const timer = m.deadline && !st.room.paused ? ` <span class="timer-text" id="sv-timer"></span>` : '';
-  if (st.room.idle) {
-    setHTML(status, '<span>⏸ Frozen — nobody is here. The clock waits for you.</span>');
-  } else if (myTurn()) {
-    const ready = readyUnits().length;
-    setHTML(status, `<span><b>Your turn</b>${ready ? ` · ${plural(ready, 'unit')} ready` : ''}${m.active.length > 1 ? ` · moving together with ${m.active.filter((s) => s !== m.me).map(seatName).join(', ')}` : ''}</span>${timer}`);
-  } else if (m.active.includes(m.me)) {
-    setHTML(status, `<span>Turn ended — waiting for ${waiting.join(', ') || 'the round to finish'}</span>${timer}`);
-  } else {
-    setHTML(status, `<span>${waiting.length ? `${waiting.join(', ')} ${waiting.length === 1 ? 'is' : 'are'} moving` : 'Next turn coming up'}</span>${timer}`);
-  }
-  if (myTurn()) {
-    const ready = readyUnits().length;
-    setHTML(acts, `<button class="btn" data-g="next" ${ready ? '' : 'disabled'}>Next unit <kbd>N</kbd></button><button class="btn primary" data-g="endturn">End turn <kbd>E</kbd></button>`);
-  } else {
-    setHTML(acts, '');
-  }
-}
-
-export function tick(now) {
-  const m = D?.m;
-  const el = document.getElementById('sv-timer');
-  if (!m || !el) return;
-  if (!m.deadline) { el.textContent = ''; return; }
-  const left = Math.max(0, Math.ceil((m.deadline - now) / 1000));
-  if (left > 3600) { el.textContent = ''; return; }
-  el.textContent = left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : `${left}s`;
-  el.classList.toggle('hurry', left <= 15);
-}
-
-// ===================================================================== drawing
-function clearCanvas() {
-  const cv = $('#sv-canvas');
-  if (!cv) return;
-  const c2 = cv.getContext('2d');
-  c2.clearRect(0, 0, cv.width, cv.height);
-  const mini = $('#sv-mini');
-  if (mini) mini.getContext('2d').clearRect(0, 0, mini.width, mini.height);
-}
-
-export function layout() {
-  const box = $('#sv-mapbox');
-  const cv = $('#sv-canvas');
-  if (!box || !cv || !D) return;
-  const r = box.getBoundingClientRect();
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  D.dpr = dpr;
-  D.cw = Math.max(50, r.width);
-  D.ch = Math.max(50, r.height);
-  cv.width = Math.round(D.cw * dpr);
-  cv.height = Math.round(D.ch * dpr);
-  cv.style.width = `${D.cw}px`;
-  cv.style.height = `${D.ch}px`;
-  if (D.m) {
-    if (!D.cam) initCam(); else clampCam();
-    draw();
-  }
-}
-
-function unitPos(u, now) {
-  const g = D.geo;
-  let x = g.cx[u.t], y = g.cy[u.t];
-  for (const a of D.anims) {
-    if (a.uid !== u.id || now < a.t0) continue;
-    const p = Math.min(1, (now - a.t0) / a.dur);
-    if (a.k === 'move') {
-      const segs = a.path.length - 1;
-      const f = p * segs;
-      const k = Math.min(segs - 1, Math.floor(f));
-      const t = f - k;
-      const e = t * t * (3 - 2 * t);
-      x = g.cx[a.path[k]] + (g.cx[a.path[k + 1]] - g.cx[a.path[k]]) * e;
-      y = g.cy[a.path[k]] + (g.cy[a.path[k + 1]] - g.cy[a.path[k]]) * e;
-    } else if (a.k === 'lunge') {
-      const s = Math.sin(p * Math.PI) * 0.35;
-      x += (g.cx[a.to] - g.cx[a.from]) * s;
-      y += (g.cy[a.to] - g.cy[a.from]) * s;
-    }
-  }
-  return [x, y];
-}
-
-function draw(now = performance.now()) {
-  const cv = $('#sv-canvas');
-  const m = D?.m;
-  const g = D?.geo;
-  if (!cv || !m || !g || !D.cam) return;
-  const c2 = cv.getContext('2d');
-  const dpr = D.dpr;
-  c2.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c2.fillStyle = '#070b12';
-  c2.fillRect(0, 0, D.cw, D.ch);
-  const s = D.cam.s;
-  const ox = D.cam.x, oy = D.cam.y;
-  const terr = m.terrain, vis = m.vis, own = m.own;
-  const inView = (i) => {
-    const x = g.cx[i] * s + ox, y = g.cy[i] * s + oy;
-    return x > -s * 2 && y > -s * 2 && x < D.cw + s * 2 && y < D.ch + s * 2;
-  };
-  const tiles = [];
-  for (let i = 0; i < g.n; i++) if (inView(i)) tiles.push(i);
-  // terrain
-  for (const i of tiles) {
-    const x = g.cx[i] * s + ox, y = g.cy[i] * s + oy;
-    const t = terr[i];
-    hexPath(c2, x, y, s * 1.01);
-    if (t === ' ') {
-      c2.fillStyle = hash(i) > 0.5 ? '#0c111a' : '#0a0f17';
-      c2.fill();
-      continue;
-    }
-    c2.fillStyle = shade(TERRAIN[t], (hash(i) - 0.5) * 0.12);
-    c2.fill();
-    if (s >= 11) decorate(c2, t, x, y, s, i);
-  }
-  // territory tint
-  for (const i of tiles) {
-    const o = own[i];
-    if (o === '.' || terr[i] === ' ') continue;
-    const x = g.cx[i] * s + ox, y = g.cy[i] * s + oy;
-    hexPath(c2, x, y, s);
-    c2.fillStyle = hexA(color(Number(o)), 0.16);
-    c2.fill();
-  }
-  // roads
-  const roadSet = new Set(m.roads);
-  c2.strokeStyle = 'rgba(214,180,120,.85)';
-  c2.lineWidth = Math.max(1.5, s * 0.1);
-  c2.lineCap = 'round';
-  for (const i of m.roads) {
-    if (!inView(i)) continue;
-    const x = g.cx[i] * s + ox, y = g.cy[i] * s + oy;
-    let any = false;
-    for (const n of g.nb[i]) {
-      if (roadSet.has(n) || D.cityAt.has(n)) {
-        if (n < i && roadSet.has(n)) continue;
-        c2.beginPath();
-        c2.moveTo(x, y);
-        c2.lineTo(g.cx[n] * s + ox, g.cy[n] * s + oy);
-        c2.stroke();
-        any = true;
-      }
-    }
-    if (!any) { c2.beginPath(); c2.arc(x, y, s * 0.12, 0, Math.PI * 2); c2.fillStyle = 'rgba(214,180,120,.85)'; c2.fill(); }
-  }
-  // borders
-  c2.lineWidth = Math.max(1.5, s * 0.09);
-  for (const i of tiles) {
-    const o = own[i];
-    if (o === '.' || terr[i] === ' ') continue;
-    const x = g.cx[i] * s + ox, y = g.cy[i] * s + oy;
-    c2.strokeStyle = color(Number(o));
-    for (const n of g.nb[i]) {
-      if (own[n] === o) continue;
-      const ang = Math.atan2(g.cy[n] - g.cy[i], g.cx[n] - g.cx[i]) * 180 / Math.PI;
-      const k = Math.round(ang / 60);
-      const a1 = (Math.PI / 180) * (60 * k - 30), a2 = (Math.PI / 180) * (60 * k + 30);
-      const inset = 0.93;
-      c2.beginPath();
-      c2.moveTo(x + s * inset * Math.cos(a1), y + s * inset * Math.sin(a1));
-      c2.lineTo(x + s * inset * Math.cos(a2), y + s * inset * Math.sin(a2));
-      c2.stroke();
-    }
-  }
-  // resources, buildings, ruins, lairs
-  const emo = (txt, x, y, size, alpha = 1) => {
-    c2.globalAlpha = alpha;
-    c2.font = `${size}px ${EMOJI_FONT}`;
-    c2.textAlign = 'center';
-    c2.textBaseline = 'middle';
-    c2.fillText(txt, x, y);
-    c2.globalAlpha = 1;
-  };
-  const ruins = new Set(m.ruins);
-  const lairs = new Set(m.lairs);
-  if (s >= 10) {
-    for (const i of tiles) {
-      if (terr[i] === ' ' || D.cityAt.has(i)) continue;
-      const x = g.cx[i] * s + ox, y = g.cy[i] * s + oy;
-      const imp = m.imp[i];
-      const res = m.res[i];
-      if (imp) {
-        if (imp === 'farm') {
-          c2.save(); hexPath(c2, x, y, s * 0.82); c2.clip();
-          c2.strokeStyle = 'rgba(240,210,110,.55)'; c2.lineWidth = s * 0.07;
-          for (let k = -3; k <= 3; k++) { c2.beginPath(); c2.moveTo(x - s, y + k * s * 0.22); c2.lineTo(x + s, y + k * s * 0.22 - s * 0.3); c2.stroke(); }
-          c2.restore();
-        }
-        emo(imp.startsWith('w:') ? (WONDER_ICON[imp.slice(2)] || '🏛️') : (IMP_ICON[imp] || '▪'), x, y, s * (imp.startsWith('w:') ? 0.95 : 0.62));
-      } else if (res) {
-        c2.beginPath();
-        c2.arc(x, y, s * 0.36, 0, Math.PI * 2);
-        c2.fillStyle = 'rgba(8,12,18,.38)';
-        c2.fill();
-        emo(RES_ICON[res], x, y + s * 0.02, s * 0.5);
-      }
-      if (ruins.has(i)) emo('🏺', x, y, s * 0.7);
-      if (lairs.has(i) && !D.unitAt.has(i)) emo('🕳️', x, y, s * 0.6);
-    }
-  }
-  // cities
-  for (const c of m.cities) {
-    if (!inView(c.t)) continue;
-    const x = g.cx[c.t] * s + ox, y = g.cy[c.t] * s + oy;
-    const hasUnit = D.unitAt.has(c.t);
-    const cyy = hasUnit ? y - s * 0.32 : y - s * 0.05;
-    const col = c.o >= 0 ? color(c.o) : c.crown ? '#ffd76b' : '#9aa3ad';
-    c2.beginPath();
-    c2.arc(x, cyy, s * (hasUnit ? 0.36 : 0.5), 0, Math.PI * 2);
-    c2.fillStyle = 'rgba(10,14,20,.72)';
-    c2.fill();
-    c2.lineWidth = Math.max(1.5, s * (c.walls ? 0.12 : 0.07));
-    c2.strokeStyle = col;
-    c2.stroke();
-    const icon = c.crown ? '🏯' : c.o < 0 ? '🛖' : c.lv >= 6 ? '🏰' : c.lv >= 4 ? '🏘️' : c.lv >= 2 ? '🏠' : '🛖';
-    emo(icon, x, cyy, s * (hasUnit ? 0.42 : 0.62));
-    if (c.cap) emo('👑', x + s * 0.36, cyy - s * 0.34, s * 0.32);
-    if (s >= 16) {
-      const label = `${c.n}${c.o >= 0 ? ` ${c.lv}` : ''}`;
-      c2.font = `700 ${Math.max(9, s * 0.3)}px ui-sans-serif, system-ui, sans-serif`;
-      c2.textAlign = 'center';
-      c2.textBaseline = 'middle';
-      const tw = c2.measureText(label).width + s * 0.3;
-      const ly = y + s * 0.78;
-      c2.fillStyle = 'rgba(8,11,17,.78)';
-      roundRect(c2, x - tw / 2, ly - s * 0.21, tw, s * 0.42, s * 0.12);
-      c2.fill();
-      c2.fillStyle = col;
-      c2.fillRect(x - tw / 2, ly + s * 0.17, tw, Math.max(1.5, s * 0.04));
-      c2.fillStyle = '#eef2f7';
-      c2.fillText(label, x, ly);
-    }
-  }
-  // fog over explored-but-unseen tiles
-  for (const i of tiles) {
-    if (terr[i] === ' ' || vis[i] === '1') continue;
-    const x = g.cx[i] * s + ox, y = g.cy[i] * s + oy;
-    hexPath(c2, x, y, s * 1.01);
-    c2.fillStyle = 'rgba(6,9,15,.5)';
-    c2.fill();
-  }
-  // selection highlights
-  const sel = D.sel;
-  let can = null;
-  if (sel?.kind === 'unit' && myTurn()) can = mine()?.can?.[sel.id] || null;
-  if (can?.mv) {
-    for (const t of can.mv) {
-      if (!inView(t)) continue;
-      const x = g.cx[t] * s + ox, y = g.cy[t] * s + oy;
-      hexPath(c2, x, y, s * 0.86);
-      c2.fillStyle = 'rgba(255,255,255,.17)';
-      c2.fill();
-      c2.strokeStyle = 'rgba(255,255,255,.45)';
-      c2.lineWidth = 1.2;
-      c2.stroke();
-    }
-  }
-  if (sel) {
-    const t = sel.kind === 'tile' ? sel.t : sel.kind === 'unit' ? m.units.find((u) => u.id === sel.id)?.t : m.cities.find((c) => c.id === sel.id)?.t;
-    if (t != null && t >= 0) {
-      const x = g.cx[t] * s + ox, y = g.cy[t] * s + oy;
-      hexPath(c2, x, y, s * 0.95);
-      c2.strokeStyle = '#ffd76b';
-      c2.lineWidth = Math.max(2, s * 0.08);
-      c2.stroke();
-    }
-  }
-  // units
-  const pulse = 0.5 + 0.5 * Math.sin(now / 220);
-  const myCan = myTurn() ? mine()?.can || {} : null;
-  for (const u of m.units) {
-    const [ux, uy] = unitPos(u, now);
-    const x = ux * s + ox, y = uy * s + oy;
-    if (x < -s * 2 || y < -s * 2 || x > D.cw + s * 2 || y > D.ch + s * 2) continue;
-    const onCity = D.cityAt.has(u.t);
-    const yy = onCity ? y + s * 0.2 : y;
-    const r = s * (onCity ? 0.36 : 0.42);
-    const spec = uspec(u.k);
-    const idle = myCan && u.o === m.me && !(myCan[u.id] && (myCan[u.id].mv || myCan[u.id].atk || myCan[u.id].cap));
-    c2.globalAlpha = idle ? 0.62 : 1;
-    if (u.emb) {
-      c2.beginPath();
-      c2.ellipse(x, yy + r * 0.55, r * 1.15, r * 0.45, 0, 0, Math.PI * 2);
-      c2.fillStyle = '#6b4a2b';
-      c2.fill();
-    }
-    c2.beginPath();
-    c2.arc(x, yy, r, 0, Math.PI * 2);
-    c2.fillStyle = u.o >= 0 ? color(u.o) : '#4a3b2a';
-    c2.fill();
-    c2.lineWidth = Math.max(1.2, s * 0.06);
-    c2.strokeStyle = u.o >= 0 ? 'rgba(0,0,0,.55)' : '#c9853b';
-    c2.stroke();
-    if (sel?.kind === 'unit' && sel.id === u.id) {
-      c2.beginPath();
-      c2.arc(x, yy, r + s * 0.08 + pulse * s * 0.04, 0, Math.PI * 2);
-      c2.strokeStyle = '#fff';
-      c2.lineWidth = Math.max(1.5, s * 0.06);
-      c2.stroke();
-    }
-    emo(spec.icon, x, yy + r * 0.04, r * 1.12);
-    c2.globalAlpha = 1;
-    // health
-    const hw = r * 1.6, hh = Math.max(2, s * 0.08);
-    const frac = Math.max(0, u.hp / u.mhp);
-    c2.fillStyle = 'rgba(0,0,0,.65)';
-    c2.fillRect(x - hw / 2, yy + r + 1, hw, hh);
-    c2.fillStyle = frac > 0.6 ? '#5ee08a' : frac > 0.3 ? '#ffd166' : '#ff5c5c';
-    c2.fillRect(x - hw / 2, yy + r + 1, hw * frac, hh);
-    if (u.vet) emo('⭐'.repeat(u.vet), x + r * 0.85, yy - r * 0.85, s * 0.24);
-    if (s >= 18 && u.o === m.me && myCan && myCan[u.id] && (myCan[u.id].mv || myCan[u.id].atk) && !D.skip.has(u.id)) {
-      c2.beginPath();
-      c2.arc(x + r * 0.8, yy + r * 0.7, s * 0.09, 0, Math.PI * 2);
-      c2.fillStyle = '#ffd76b';
-      c2.fill();
-    }
-  }
-  // attack targets
-  if (can?.atk) {
-    for (const [t, , , kill] of can.atk) {
-      const x = g.cx[t] * s + ox, y = g.cy[t] * s + oy;
-      hexPath(c2, x, y, s * 0.92);
-      c2.fillStyle = t === D.target ? 'rgba(255,50,50,.32)' : 'rgba(255,60,60,.16)';
-      c2.fill();
-      c2.beginPath();
-      c2.arc(x, y, s * 0.6, 0, Math.PI * 2);
-      c2.strokeStyle = t === D.target ? '#ff3b3b' : `rgba(255,80,80,${0.6 + pulse * 0.4})`;
-      c2.lineWidth = Math.max(2.5, s * (t === D.target ? 0.15 : 0.11));
-      c2.setLineDash(t === D.target ? [] : [s * 0.18, s * 0.12]);
-      c2.stroke();
-      c2.setLineDash([]);
-      if (kill && s >= 14) emo('💀', x + s * 0.5, y - s * 0.5, s * 0.3);
-    }
-  }
-  if (can?.cap) {
-    const u = m.units.find((x) => x.id === sel.id);
-    if (u) { const [x, y] = toScreen(u.t); emo('🏳️', x + s * 0.45, y - s * 0.6, s * 0.4); }
-  }
-  // effects
-  for (const a of D.anims) {
-    if (now < a.t0) continue;
-    const p = Math.min(1, (now - a.t0) / a.dur);
-    if (a.k === 'float') {
-      const [x, y] = toScreen(a.tile);
-      c2.globalAlpha = p < 0.8 ? 1 : (1 - p) / 0.2;
-      c2.font = `800 ${Math.max(12, s * 0.45)}px ui-sans-serif, system-ui, ${EMOJI_FONT}`;
-      c2.textAlign = 'center';
-      c2.lineWidth = 3;
-      c2.strokeStyle = 'rgba(0,0,0,.7)';
-      c2.strokeText(a.text, x, y - s * 0.4 - p * s * 0.9);
-      c2.fillStyle = a.col;
-      c2.fillText(a.text, x, y - s * 0.4 - p * s * 0.9);
-      c2.globalAlpha = 1;
-    } else if (a.k === 'flash') {
-      const [x, y] = toScreen(a.tile);
-      hexPath(c2, x, y, s * (0.9 + p * 0.3));
-      c2.fillStyle = `${a.col}${(0.45 * (1 - p)).toFixed(3)})`;
-      c2.fill();
-    }
-  }
-  drawMini();
-}
-
-function decorate(c2, t, x, y, s, i) {
-  const h = hash(i);
-  if (t === 'f') {
-    c2.fillStyle = 'rgba(14,52,22,.75)';
-    for (const [dx, dy] of [[-0.32, 0.12], [0.3, 0.2], [0.02, -0.25]]) {
-      const tx = x + (dx + (h - 0.5) * 0.1) * s, ty = y + dy * s;
-      c2.beginPath();
-      c2.moveTo(tx, ty - s * 0.3);
-      c2.lineTo(tx - s * 0.17, ty + s * 0.12);
-      c2.lineTo(tx + s * 0.17, ty + s * 0.12);
-      c2.closePath();
-      c2.fill();
-    }
-  } else if (t === 'h') {
-    c2.strokeStyle = 'rgba(60,55,25,.55)';
-    c2.lineWidth = Math.max(1, s * 0.07);
-    for (const dx of [-0.25, 0.22]) {
-      c2.beginPath();
-      c2.arc(x + dx * s, y + s * 0.2, s * 0.28, Math.PI * 1.1, Math.PI * 1.9);
-      c2.stroke();
-    }
-  } else if (t === 'm') {
-    c2.fillStyle = 'rgba(60,56,52,.9)';
-    c2.beginPath();
-    c2.moveTo(x - s * 0.55, y + s * 0.35);
-    c2.lineTo(x - s * 0.08, y - s * 0.45);
-    c2.lineTo(x + s * 0.18, y - s * 0.05);
-    c2.lineTo(x + s * 0.3, y - s * 0.25);
-    c2.lineTo(x + s * 0.6, y + s * 0.35);
-    c2.closePath();
-    c2.fill();
-    c2.fillStyle = 'rgba(240,244,250,.9)';
-    c2.beginPath();
-    c2.moveTo(x - s * 0.22, y - s * 0.2);
-    c2.lineTo(x - s * 0.08, y - s * 0.45);
-    c2.lineTo(x + s * 0.05, y - s * 0.24);
-    c2.closePath();
-    c2.fill();
-  } else if (t === 'w' || t === 'o') {
-    c2.strokeStyle = t === 'w' ? 'rgba(170,215,255,.25)' : 'rgba(120,170,230,.15)';
-    c2.lineWidth = Math.max(1, s * 0.05);
-    c2.beginPath();
-    const wy = y + (h - 0.5) * s * 0.5;
-    c2.moveTo(x - s * 0.35, wy);
-    c2.quadraticCurveTo(x - s * 0.17, wy - s * 0.12, x, wy);
-    c2.quadraticCurveTo(x + s * 0.17, wy + s * 0.12, x + s * 0.35, wy);
-    c2.stroke();
-  }
-}
-
-function drawMini() {
-  const mini = $('#sv-mini');
-  const m = D.m;
-  const g = D.geo;
-  if (!mini || !g) return;
-  const W = Math.min(170, Math.max(78, D.cw * 0.22));
-  const k = W / g.ww;
-  const H = g.hh * k;
-  const dpr = D.dpr;
-  if (mini.width !== Math.round(W * dpr)) { mini.width = Math.round(W * dpr); mini.height = Math.round(H * dpr); mini.style.width = `${W}px`; mini.style.height = `${H}px`; }
-  const c2 = mini.getContext('2d');
-  c2.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c2.fillStyle = '#05080d';
-  c2.fillRect(0, 0, W, H);
-  const r = Math.max(1, k * 1.05);
-  for (let i = 0; i < g.n; i++) {
-    const t = m.terrain[i];
-    if (t === ' ') continue;
-    const o = m.own[i];
-    c2.fillStyle = o !== '.' ? color(Number(o)) : (t === 'o' || t === 'w') ? TERRAIN[t] : shade(TERRAIN[t], -0.15);
-    c2.fillRect(g.cx[i] * k - r, g.cy[i] * k - r, r * 2, r * 2);
-  }
-  for (const c of m.cities) {
-    c2.fillStyle = c.o >= 0 ? '#fff' : '#bbb';
-    c2.fillRect(g.cx[c.t] * k - r * 1.2, g.cy[c.t] * k - r * 1.2, r * 2.4, r * 2.4);
-  }
-  const c = D.cam;
-  c2.strokeStyle = '#ffd76b';
-  c2.lineWidth = 1;
-  c2.strokeRect(-c.x / c.s * k, -c.y / c.s * k, D.cw / c.s * k, D.ch / c.s * k);
-}
-
-function roundRect(c2, x, y, w, h, r) {
-  c2.beginPath();
-  c2.moveTo(x + r, y);
-  c2.arcTo(x + w, y, x + w, y + h, r);
-  c2.arcTo(x + w, y + h, x, y + h, r);
-  c2.arcTo(x, y + h, x, y, r);
-  c2.arcTo(x, y, x + w, y, r);
-  c2.closePath();
-}
-
-function shade(hex, amt) {
-  const n = parseInt(hex.slice(1), 16);
-  const f = (v) => Math.max(0, Math.min(255, Math.round(v + 255 * amt)));
-  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
-}
-
-function hexA(hex, a) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
-}
-
-// ===================================================================== input: map
-// Canvas-local coordinates (offsetX/Y is unreliable across browsers and synthetic events).
-function local(e) {
-  const r = $('#sv-canvas').getBoundingClientRect();
-  return [e.clientX - r.left, e.clientY - r.top];
-}
-
-function onDown(e) {
-  if (!D?.m) return;
-  const cv = e.currentTarget;
-  try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic or already-released pointer */ }
-  const [x, y] = local(e);
-  D.ptr.set(e.pointerId, { x, y, x0: x, y0: y, moved: false });
-  if (D.ptr.size === 2) {
-    const [a, b] = [...D.ptr.values()];
-    D.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: D.cam.s };
-  }
-}
-
-function onMove(e) {
-  if (!D?.m) return;
-  const p = D.ptr.get(e.pointerId);
-  const [lx, ly] = local(e);
-  if (!p) {
-    if (e.pointerType === 'mouse') D.hover = pickTile(lx, ly);
-    return;
-  }
-  const dx = lx - p.x, dy = ly - p.y;
-  p.x = lx;
-  p.y = ly;
-  if (Math.hypot(p.x - p.x0, p.y - p.y0) > 6) p.moved = true;
-  if (D.ptr.size === 2 && D.pinch) {
-    const [a, b] = [...D.ptr.values()];
-    const d = Math.hypot(a.x - b.x, a.y - b.y);
-    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    const target = Math.max(9, Math.min(80, D.pinch.s * d / Math.max(1, D.pinch.d)));
-    zoomAt(target / D.cam.s, mx, my);
-    for (const q of D.ptr.values()) q.moved = true;
-    return;
-  }
-  if (p.moved) {
-    D.cam.x += dx;
-    D.cam.y += dy;
-    clampCam();
-    draw();
-  }
-}
-
-function onUp(e) {
-  if (!D?.m) return;
-  const p = D.ptr.get(e.pointerId);
-  D.ptr.delete(e.pointerId);
-  if (D.ptr.size < 2) D.pinch = null;
-  if (!p || p.moved || D.ptr.size) return;
-  const [lx, ly] = local(e);
-  tapTile(pickTile(lx, ly));
-}
-
-function onWheel(e) {
-  if (!D?.m) return;
-  e.preventDefault();
-  const f = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015));
-  const [lx, ly] = local(e);
-  zoomAt(f, lx, ly);
-}
-
-function onMini(e) {
-  if (!D?.m || !D.geo) return;
-  const mini = e.currentTarget;
-  const r = mini.getBoundingClientRect();
-  const k = r.width / D.geo.ww;
-  const wx = (e.clientX - r.left) / k, wy = (e.clientY - r.top) / k;
-  D.cam.x = D.cw / 2 - wx * D.cam.s;
-  D.cam.y = D.ch / 2 - wy * D.cam.s;
-  clampCam();
-  draw();
-  e.preventDefault();
-}
-
-function tapTile(t) {
-  const m = D.m;
-  if (t < 0 || !m) return;
-  const sel = D.sel;
-  const turn = myTurn();
-  const can = sel?.kind === 'unit' && turn ? mine()?.can?.[sel.id] : null;
-  // attack (two taps: preview, then confirm)
-  if (can?.atk && can.atk.some((a) => a[0] === t)) {
-    if (D.target === t) { doAttack(); return; }
-    D.target = t;
-    D.tab = 'sel';
-    render(D.st);
-    return;
-  }
-  D.target = null;
-  // move
-  if (can?.mv && can.mv.includes(t)) {
-    send('move', { unit: sel.id, to: t });
-    return;
-  }
-  const u = D.unitAt.get(t);
-  const c = D.cityAt.get(t);
-  if (sel?.kind === 'unit' && u && sel.id === u.id) {
-    D.sel = c ? { kind: 'city', id: c.id } : { kind: 'tile', t };
-  } else if (sel?.kind === 'city' && c && sel.id === c.id) {
-    D.sel = { kind: 'tile', t };
-  } else if (u && (u.o === m.me || !c)) {
-    D.sel = { kind: 'unit', id: u.id };
-  } else if (c) {
-    D.sel = { kind: 'city', id: c.id };
-  } else if (u) {
-    D.sel = { kind: 'unit', id: u.id };
-  } else {
-    D.sel = { kind: 'tile', t };
-  }
-  D.tab = 'sel';
-  render(D.st);
-}
-
-function doAttack() {
-  if (D.sel?.kind !== 'unit' || D.target == null) return;
-  send('attack', { unit: D.sel.id, to: D.target });
-  D.target = null;
-}
-
-function nextUnit() {
-  const list = readyUnits();
-  if (!list.length) { ctx.toast('Every unit has moved'); return; }
-  const cur = D.sel?.kind === 'unit' ? list.findIndex((u) => u.id === D.sel.id) : -1;
-  const u = list[(cur + 1) % list.length];
-  D.sel = { kind: 'unit', id: u.id };
-  D.target = null;
-  D.tab = 'sel';
-  centerOn(u.t, false);
-  render(D.st);
-}
-
-function endTurn() {
-  const left = readyUnits().length;
-  const now = Date.now();
-  if (left && now - D.endArm > 3500) {
-    D.endArm = now;
-    ctx.toast(`${plural(left, 'unit')} can still act — press End turn again to finish`);
-    return;
-  }
-  D.endArm = 0;
-  D.sel = null;
-  D.target = null;
-  send('endturn');
-}
-
-// ===================================================================== input: buttons & keys
-export function onClick(t) {
-  if (!D) return false;
-  const g = t.dataset.g;
-  const m = D.m;
-  switch (g) {
-    case 'tribe': ctx.send({ t: 'tribe', tribe: t.dataset.k }); return true;
-    case 'team': ctx.send({ t: 'team', team: Number(t.dataset.k) }); return true;
-    case 'tab': D.tab = t.dataset.k; render(D.st); return true;
-    case 'zin': zoomAt(1.25, D.cw / 2, D.ch / 2); return true;
-    case 'zout': zoomAt(0.8, D.cw / 2, D.ch / 2); return true;
-    case 'home': {
-      const home = m?.cities.find((c) => c.o === m.me && c.cap) || m?.cities.find((c) => c.o === m.me);
-      if (home) centerOn(home.t);
-      return true;
-    }
-    case 'next': nextUnit(); return true;
-    case 'endturn': endTurn(); return true;
-    case 'attack': doAttack(); return true;
-    case 'capture': send('capture', { unit: D.sel.id }); return true;
-    case 'pillage': send('pillage', { unit: D.sel.id }); return true;
-    case 'mend': send('mend', { unit: D.sel.id }); return true;
-    case 'promote': send('promote', { unit: D.sel.id, kind: t.dataset.k }); return true;
-    case 'skip': D.skip.add(D.sel.id); nextUnit(); return true;
-    case 'disband': if (confirm('Disband this unit? It\'s gone for good.')) send('disband', { unit: D.sel.id }); return true;
-    case 'train': send('train', { city: t.dataset.c, kind: t.dataset.k }); return true;
-    case 'feast': send('feast', { city: t.dataset.c }); return true;
-    case 'perk': send('choose', { city: t.dataset.c, perk: t.dataset.k }); return true;
-    case 'build': send('build', { tile: Number(t.dataset.t), kind: t.dataset.k }); return true;
-    case 'tech': D.techSel = t.dataset.k; render(D.st); return true;
-    case 'research': send('research', { tech: t.dataset.k }); return true;
-    case 'goto': {
-      const tile = Number(t.dataset.t);
-      centerOn(tile, false);
-      D.sel = t.dataset.c ? { kind: 'city', id: t.dataset.c } : { kind: 'tile', t: tile };
-      render(D.st);
-      return true;
-    }
-    case 'war': if (confirm('Declare war? Fighting starts at the start of next round, and everyone will know.')) ctx.send({ t: 'war', target: t.dataset.id }); return true;
-    case 'propose': ctx.send({ t: 'propose', target: t.dataset.id, kind: t.dataset.k }); return true;
-    case 'respond': ctx.send({ t: 'respond', offer: Number(t.dataset.o), accept: t.dataset.yes === '1' }); return true;
-    case 'unally': if (confirm('End the alliance? You\'ll be at peace from next round.')) ctx.send({ t: 'unally', target: t.dataset.id }); return true;
-    case 'reset-scores': if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' }); return true;
-    case 'save': ctx.send({ t: 'save' }); return true;
-    case 'claim': ctx.send({ t: 'claim', tribe: t.dataset.k || null }); return true;
-    case 'dropsave': if (confirm('Put the saved game away? You can load the file again any time.')) ctx.send({ t: 'dropsave' }); return true;
-    default: return false;
-  }
-}
-
-export function onKey(e) {
-  if (e.typing || !D?.m) return false;
-  const k = e.key;
-  if (k === 'Escape') { D.sel = null; D.target = null; render(D.st); return true; }
-  if (k === '+' || k === '=') { zoomAt(1.2, D.cw / 2, D.ch / 2); return true; }
-  if (k === '-' || k === '_') { zoomAt(1 / 1.2, D.cw / 2, D.ch / 2); return true; }
-  const pan = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[k];
-  if (pan) { D.cam.x += pan[0]; D.cam.y += pan[1]; clampCam(); draw(); e.preventDefault?.(); return true; }
-  if (!myTurn()) return false;
-  const low = k.toLowerCase();
-  if (low === 'n' || k === ' ') { nextUnit(); e.preventDefault?.(); return true; }
-  if (low === 'e') { endTurn(); return true; }
-  if (k === 'Enter' && D.target != null) { doAttack(); return true; }
-  return false;
-}
-
-// ===================================================================== drawer & modal hooks
+// ============================================================= what the shell asks for
 export function playerRow(p, st) {
-  const m = live(st);
-  const row = m?.players.find((x) => x.id === p.id);
-  const t = row && RULES ? RULES.tribes[row.tribe] : p.tribe && RULES ? RULES.tribes[p.tribe] : null;
-  const status = row ? [`${t ? t.emblem + ' ' + t.name : ''}`, row.alive ? `score ${row.score}` : 'fallen'] : [t ? `${t.emblem} ${t.name}` : 'random tribe'];
+  const h = st.match?.houses.find((x) => x.pid === p.id), pick = h?.house || p.house, name = pick && RULES ? `House ${RULES.houses[pick].name}` : '';
+  const status = [name || (st.room.status === 'lobby' ? 'no House yet' : 'watching')];
+  if (h && st.room.status !== 'lobby') status.push(`${h.radiance} radiance`);
   return { status, nums: `<div class="zero">${plural(p.wins || 0, 'win')}</div>` };
 }
-
-export function departedRow(r) {
-  return { status: `left · played ${r.played}`, nums: `<div class="zero">${plural(r.wins || 0, 'win')}</div>` };
-}
+export function departedRow(r) { return { status: `left · played ${r.played}`, nums: `<div class="zero">${plural(r.wins || 0, 'win')}</div>` }; }
 
 export function hostButtons(st) {
-  const live = st.match && st.room.status === 'playing' && st.match.phase === 'play';
-  return matchHostButtons(st) + (live ? '<button class="btn small" data-g="save">💾 Save game</button>' : '');
+  const base = matchHostButtons(st).replace('data-act="start" disabled', 'data-act="start"'); // one player and an AI is enough
+  return base + (st.match && st.room.status === 'playing' && st.match.phase !== 'over' ? '<button class="btn small" data-g="save">💾 Save game</button>' : '');
 }
+
+export function prefsHTML() {
+  return `<label class="check"><input type="checkbox" data-pref="sv-simple" ${storage.get('felt.sv.simple', false) ? 'checked' : ''}><span>Simple graphics (for slow devices)</span></label>`;
+}
+export function onPref(k, v) { if (k === 'sv-simple') { storage.set('felt.sv.simple', v); reopenSky(v); } }
 
 export function overModal(st) {
   const m = st.match;
   if (!m || m.phase !== 'over' || !RULES) return null;
-  const won = m.winners.includes(m.me);
-  const names = m.winners.map((s) => m.players[s]?.name).filter(Boolean);
-  const titleText = !names.length ? 'The age ends' : won ? 'You are Sovereign!' : `${names.join(' & ')} ${names.length > 1 ? 'rule' : 'rules'} the world`;
-  const rows = [...m.players].sort((a, b) => (m.winners.includes(b.seat) - m.winners.includes(a.seat)) || b.score - a.score).map((p, i) => {
-    const t = RULES.tribes[p.tribe];
-    return `<tr class="${m.winners.includes(p.seat) ? 'first' : ''}"><td>${['🥇', '🥈', '🥉'][i] || `#${i + 1}`} ${t.emblem} ${esc(p.name)}${p.seat === m.me ? ' <small>(you)</small>' : ''}</td><td>${p.alive ? p.cities : '💀'}</td><td>${p.techs}</td><td>${p.score}</td></tr>`;
+  const won = m.winners.includes(m.me), names = m.winners.map((s) => m.houses[s].name);
+  const head = !names.length ? 'The game ends early' : won ? 'You are Sovereign!' : `${names.join(' & ')} ${names.length > 1 ? 'are' : 'is'} Sovereign`;
+  const rows = [...m.houses].sort((a, b) => m.winners.includes(b.seat) - m.winners.includes(a.seat) || b.radiance - a.radiance).map((h) => {
+    const bonus = h.bonus.reduce((s, [, n]) => s + n, 0);
+    return `<tr class="${m.winners.includes(h.seat) ? 'first' : ''}"><td><span class="sv-oversig" style="color:${RULES.colors[h.seat]}">${SIGIL[h.house]}</span> ${esc(h.name)}${h.seat === m.me ? ' <small>(you)</small>' : ''}<br><small>${h.bonus.map(([k, n, secret]) => `${RULES.mandates[k].name} +${n}${secret ? ' (secret)' : ''}`).join(', ') || (names.length ? 'no goals' : '')}</small></td><td>${h.radiance - bonus}</td><td>${bonus ? `+${bonus}` : '–'}</td><td><b>${h.radiance}</b></td></tr>`;
   }).join('');
   return {
     key: `${st.room.code}-sovereign-${st.room.game_no}`,
-    html: `<div class="trophy">${won ? '👑' : '🏳️'}</div><h2>${esc(titleText)}</h2><p class="sub">${esc(m.end_reason || '')} · round ${m.round_no}</p>
-      <table class="standings"><thead><tr><th>Tribe</th><th>Cities</th><th>Techs</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table>`,
+    html: `<div class="sv-crown" ${names.length ? `style="color:${RULES.colors[m.winners[0]]}"` : ''}>${names.length ? SIGIL[m.houses[m.winners[0]].house] : ICON.flame}</div><h2>${esc(head)}</h2><p class="sub">${esc(m.end_reason || '')}</p>
+      <table class="standings"><thead><tr><th>House</th><th>Skies</th><th>Goals</th><th>Radiance</th></tr></thead><tbody>${rows}</tbody></table>`,
     again: '<button class="btn primary" data-act="start">Play again</button>',
   };
 }
 
 export function leaveText(st) {
-  return live(st) && st.room.status === 'playing' ? 'Leave the game? An AI will take over your tribe.' : 'Leave the room?';
+  return st.match && st.room.status === 'playing' ? 'Leave the game? An AI will lead your House from here.' : 'Leave the room?';
 }

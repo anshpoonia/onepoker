@@ -328,5 +328,111 @@ class FoldsAndViews(unittest.TestCase):
         self.assertFalse(fairness.verify(reveal["root"], reveal["hashes"], tampered))
 
 
+
+class RulesYouAskedFor(unittest.TestCase):
+    """Raises at least double the big blind; re-raises at least the last raise."""
+
+    def test_big_blind_50_minimum_raise_is_100(self):
+        h = start([1000, 1000, 1000], sb=25, bb=50)
+        p = actor(h)
+        for bad in (51, 60, 99):
+            with self.assertRaises(ActionError):
+                h.act(p, "raise", bad)
+        self.assertEqual(h.legal_actions(h.to_act)["raise"]["min"], 100)
+        h.act(p, "raise", 100)
+        nxt = h.legal_actions(h.to_act)
+        self.assertEqual(nxt["raise"]["min"], 150, "a re-raise must add at least the last raise (50)")
+        with self.assertRaises(ActionError):
+            h.act(actor(h), "raise", 149)
+        h.act(actor(h), "raise", 250)  # raises by 150
+        self.assertEqual(h.legal_actions(h.to_act)["raise"]["min"], 400, "…and now by at least 150")
+
+    def test_postflop_minimum_bet_is_the_big_blind(self):
+        h = start([1000, 1000], sb=25, bb=50)
+        h.act("p0", "call")
+        h.act("p1", "check")
+        legal = h.legal_actions(h.to_act)
+        self.assertEqual(legal["bet_or_raise"], "bet")
+        self.assertEqual(legal["raise"]["min"], 50)
+        with self.assertRaises(ActionError):
+            h.act(actor(h), "bet", 30)
+        h.act(actor(h), "bet", 50)
+        self.assertEqual(h.legal_actions(h.to_act)["raise"]["min"], 100)
+
+    def test_only_an_all_in_can_be_less_than_a_full_raise(self):
+        # button p0 (60 chips): p1 posts 25, p2 posts 50, p0 acts first
+        h = start([60, 1000, 1000], sb=25, bb=50)
+        legal = h.legal_actions(h.to_act)
+        self.assertEqual((legal["raise"]["min"], legal["raise"]["max"]), (60, 60), "short stack: all-in only")
+        h.act("p0", "raise", 60)  # all-in for less than a full raise
+        self.assertEqual(h.legal_actions(h.to_act)["raise"]["min"], 110, "the full raise size (50) still counts")
+        h.act("p1", "call")
+        h.act("p2", "call")
+        self.assertEqual(h.street, "flop")
+
+
+class ShowdownOrder(unittest.TestCase):
+    """Last bettor shows first; a beaten hand is mucked unseen; all-ins table everything."""
+
+    def test_last_bettor_shows_first_and_beaten_hands_are_mucked(self):
+        # button p0: p1 SB, p2 BB, p0 first. p2 bets the river with kings, p0 has aces, p1 nothing.
+        h = start([1000, 1000, 1000], holes=["As Ad", "2c 3d", "Kh Ks"], board="7c 8d 9h Js 4s")
+        h.act("p0", "call")
+        h.act("p1", "call")
+        h.act("p2", "check")
+        for _ in range(2):  # flop and turn checked through
+            for _ in range(3):
+                h.act(actor(h), "check")
+        self.assertEqual(h.street, "river")
+        h.act("p1", "check")
+        h.act("p2", "bet", 20)
+        h.act("p0", "call")
+        h.act("p1", "call")
+        self.assertTrue(h.showdown)
+        shown = [e["pid"] for e in h.log if e.get("kind") == "show"]
+        self.assertEqual(shown, ["p2", "p0"], "the river bettor first, then a hand that beats it")
+        self.assertTrue(any(e["pid"] == "p1" and e["text"] == "mucks" for e in h.log))
+        p1 = h.player("p1")
+        self.assertFalse(p1.shown)
+        self.assertIsNone(h.view("p2")["players"][1]["cards"], "a mucked hand stays hidden")
+        self.assertEqual(h.player("p0").won, 90)
+        self.assertTrue(h.show("p1"), "you can still show it yourself afterwards")
+        self.assertIsNotNone(h.view("p2")["players"][1]["cards"])
+
+    def test_checked_river_starts_left_of_the_button(self):
+        h = start([1000, 1000, 1000], holes=["2c 3d", "As Ad", "Kh Ks"], board="7c 8d 9h Js 4s")
+        h.act("p0", "call")
+        h.act("p1", "call")
+        h.act("p2", "check")
+        while h.phase == "betting":
+            h.act(actor(h), "check")
+        shown = [e["pid"] for e in h.log if e.get("kind") == "show"]
+        self.assertEqual(shown, ["p1"], "aces show first; kings and the rag are beaten and mucked")
+        self.assertFalse(h.player("p2").shown)
+        self.assertFalse(h.player("p0").shown)
+
+    def test_ties_are_shown(self):
+        h = start([1000, 1000], holes=["As 2d", "Ah 2c"], board="7c 8d 9h Js 4s")
+        h.act("p0", "call")
+        while h.phase == "betting":
+            h.act(actor(h), "check")
+        self.assertTrue(h.player("p0").shown and h.player("p1").shown)
+        self.assertEqual(h.player("p0").won, h.player("p1").won)
+
+    def test_all_in_tables_every_hand(self):
+        h = start([500, 500], holes=["2c 3d", "As Ad"], board="7c 8d 9h Js 4s")
+        h.act("p0", "allin")
+        h.act("p1", "call")
+        run_out(h)
+        self.assertTrue(h.player("p0").shown and h.player("p1").shown)
+
+    def test_showdown_state_survives_a_restart(self):
+        h = start([1000, 1000], holes=["2c 3d", "As Ad"], board="7c 8d 9h Js 4s")
+        h.act("p0", "call")
+        h.act("p1", "check")
+        h.act("p1", "bet", 10)
+        h2 = Hand.from_dict(json.loads(json.dumps(h.to_dict())))
+        self.assertEqual(h2.aggressor, "p1")
+
 if __name__ == "__main__":
     unittest.main()

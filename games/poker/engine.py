@@ -13,6 +13,10 @@ Rules implemented (standard no-limit cash-game rules):
     raise: it does not reopen the betting for players who already acted, unless
     incomplete raises add up to a full raise.
   * Uncalled chips are returned at the end of each betting round.
+  * Showdown order: the last player to bet or raise on the river shows first
+    (if the river was checked through, the first live player left of the button).
+    Each later player shows only a hand that ties or beats the best one shown so
+    far; worse hands are mucked unseen. If anyone is all-in, every hand is tabled.
   * Side pots are built from each player's total contribution; folded chips
     stay in the pots they reached.
   * Split pots: odd chips go to the winners closest to the left of the button.
@@ -112,6 +116,7 @@ class Hand:
     pots: list = field(default_factory=list)
     results: list = field(default_factory=list)
     showdown: bool = False
+    aggressor: str | None = None  # who made the last bet/raise on the current street
     log: list = field(default_factory=list)  # pending events, drained by the room
 
     # ------------------------------------------------------------------ setup
@@ -315,6 +320,7 @@ class Hand:
             self.board.append(card)
             self.board_pos.append(pos)
         self.street = nxt
+        self.aggressor = None
         self.action_seq += 1
         self._note(None, nxt.capitalize(), kind="street", cards=list(self.board))
 
@@ -357,14 +363,29 @@ class Hand:
         self.action_seq += 1
         n = len(self.players)
         scores = {}
-        for p in self.live_players:
-            value = evaluate(p.hole + self.board)
-            scores[p.id] = value.score
-            p.shown = True
-            p.hand_name = value.description
-            p.best5 = list(value.cards)
-            self._note(p.id, f"shows {' '.join(pretty(c) for c in p.hole)} — {value.description}",
-                       kind="show", cards=list(p.hole))
+        values = {p.id: evaluate(p.hole + self.board) for p in self.live_players}
+        for pid, value in values.items():
+            scores[pid] = value.score
+        tabled = any(p.all_in for p in self.live_players) or all(p.shown for p in self.live_players)
+        # Who shows first: the river's last bettor, else the first live player left of the button.
+        start = self.index_of(self.aggressor) if self.aggressor else None
+        if start is None or self.players[start].folded:
+            start = self._idx(self.button + 1)
+        best = None
+        for k in range(n):
+            p = self.players[self._idx(start + k)]
+            if p.folded:
+                continue
+            value = values[p.id]
+            if tabled or best is None or value.score >= best:
+                best = value.score if best is None else max(best, value.score)
+                p.shown = True
+                p.hand_name = value.description
+                p.best5 = list(value.cards)
+                self._note(p.id, f"shows {' '.join(pretty(c) for c in p.hole)} — {value.description}",
+                           kind="show", cards=list(p.hole))
+            else:
+                self._note(p.id, "mucks", kind="action")
 
         # Seat order starting left of the button, for odd chips.
         order = {self.players[self._idx(self.button + 1 + k)].id: k for k in range(n)}
@@ -471,6 +492,7 @@ class Hand:
             if full:
                 self.min_raise = increment
             self.current_bet = amount
+            self.aggressor = p.id
             verb = "bets" if prev == 0 else "raises to"
             label = "all-in" if p.all_in else ("bet" if prev == 0 else "raise")
             text = f"{verb} {amount}" + (" (all-in)" if p.all_in else "")

@@ -43,7 +43,6 @@ DEFAULT_SETTINGS = {
 _LIMITS = {
     "starting_stack": (1, 1_000_000_000, "Starting chips"),
     "small_blind": (1, 100_000_000, "Small blind"),
-    "big_blind": (1, 200_000_000, "Big blind"),
     "ante": (0, 100_000_000, "Ante"),
     "turn_seconds": (0, 600, "Turn timer"),
     "blind_up_minutes": (0, 240, "Blind increase interval"),
@@ -53,8 +52,9 @@ _LIMITS = {
 
 
 def _validate(out: dict) -> None:
-    if out["big_blind"] < out["small_blind"]:
-        raise GameError("The big blind can't be smaller than the small blind")
+    # The big blind is always exactly double the small blind; whatever a client
+    # sends for it is ignored.
+    out["big_blind"] = out["small_blind"] * 2
     if 0 < out["turn_seconds"] < 5:
         raise GameError("Turn timer must be at least 5 seconds (or 0 for no limit)")
 
@@ -121,6 +121,7 @@ class Room(ChipRoom):
 
     def _blinds(self) -> tuple[int, int, int]:
         s = self.settings
+        s["big_blind"] = s["small_blind"] * 2  # older saved tables may hold any big blind
         return s["small_blind"], s["big_blind"], s["ante"]
 
     # --------------------------------------------------------- membership
@@ -414,7 +415,7 @@ class Room(ChipRoom):
         if minutes and self.level_started_at and now - self.level_started_at >= minutes * 60:
             s = self.settings
             s["small_blind"] = min(s["small_blind"] * 2, _LIMITS["small_blind"][1])
-            s["big_blind"] = min(s["big_blind"] * 2, _LIMITS["big_blind"][1])
+            s["big_blind"] = s["small_blind"] * 2
             s["ante"] = min(s["ante"] * 2, _LIMITS["ante"][1])
             self.level_started_at = now
             self._log(f"⏫ Blinds up: {s['small_blind']:,}/{s['big_blind']:,}", kind="system")

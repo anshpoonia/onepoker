@@ -1,754 +1,621 @@
-"""Sovereign engine: map generation, movement, combat, economy, diplomacy, turn slots, fog and AI fuzzing."""
+"""Sovereign's rules: the turning sky, commands and their charge, battles, conjunctions, the star, trades, secrets."""
 import json
 import random
 import unittest
 
-from games.sovereign import ai
-from games.sovereign.engine import WILD, Game, SovError, _key
-from games.sovereign.hexmap import MapError, check_size, generate, hexes
-from games.sovereign.rules import (CROWN_HOLD, LAND, MAP_SIZES, PERKS, TECH_BASE, TECHS, TRIBE_IDS, TRIBES, UNITS,
-                                   trainable_for)
+from games.sovereign import ai, sky
+from games.sovereign.engine import Game, SovError
+from games.sovereign.rules import (AMBITION_POINTS, COMMANDS, DRIFT, HOME_ORBIT, HOUSE_IDS, LENGTHS, MANDATE_POINTS, MANDATES,
+                                   MAX_CHARGE, ORBITS, RESOURCES, SPOKES, STOCK_CAP, tri)
 
 
-def world(rows, players=("a", "b"), rel="war", tribes=None):
-    """A hand-made map: one character per tile (g f h m w o), rows of equal length."""
-    g = Game()
-    g.h = len(rows)
-    g.w = len(rows[0])
-    g.terrain = list("".join(rows))
-    g._reindex()
-    tribes = tribes or ["frostfang"] * len(players)
-    for pid, tribe in zip(players, tribes):
-        g.add_player(pid, pid.upper(), tribe)
-        g.players[pid]["techs"] = []
-    for a in players:
-        for b in players:
-            if a < b:
-                g.rel[_key(a, b)] = rel
-    g.settings = {"victory": 0, "rounds": 60, "teams": 0, "humans": 0}
-    g.round_no = 1
-    g.slots = [[players[0]], list(players[1:])] if rel == "war" else [list(players)]
-    g.slot_i = 0
-    g._rng = random.Random(1)
+def deal(n=3, seed=1, rounds=12, houses=None, ai_seats=(), level=1):
+    rng = random.Random(seed)
+    houses = houses or rng.sample(HOUSE_IDS, n)
+    return Game.start([{"pid": f"p{i}", "name": f"P{i}", "house": h, "ai": i in ai_seats, "level": level}
+                       for i, h in enumerate(houses)], rng=rng, rounds=rounds)
+
+
+def board(worlds, houses=("ismere", "cinder"), rounds=12, stock=9, **fields):
+    """A game on a hand-made sky. Worlds: (kind, orbit, mark, owner, ships[, structure])."""
+    g = deal(houses=list(houses), rounds=rounds)
+    g.worlds = [{"id": i, "name": f"W{i}", "kind": w[0], "orbit": w[1], "mark": w[2], "owner": w[3], "ships": w[4],
+                 "structure": w[5] if len(w) > 5 else None} for i, w in enumerate(worlds)]
+    for h in g.houses:
+        h["stock"] = {r: stock for r in RESOURCES}
+    for k, v in fields.items():
+        setattr(g, k, v)
+    g._memo.clear()
     return g
 
 
-def unit(g, owner, kind, tile, **kw):
-    u = g._spawn(owner, kind, tile, fresh=False)
-    u.update(kw)
-    u["mp"] = g.max_mp(u)
-    return u
+def play(g, *plans):
+    """Lock one plan per seat (None = pass) and play the round out."""
+    for i, p in enumerate(plans):
+        g.lock(g.houses[i]["pid"], p or [])
+    for h in g.houses[len(plans):]:
+        g.lock(h["pid"], [])
+    g.resolve(random.Random(0))
+    return g.report
 
 
-OPEN = ["ggggggg"] * 7
+harvest = lambda *w: {"c": "harvest", "worlds": list(w)}  # noqa: E731
+forge = lambda *r: {"c": "forge", "ships": [list(x) for x in r]}  # noqa: E731
+sail = lambda *r: {"c": "sail", "moves": [list(x) for x in r]}  # noqa: E731
+raise_ = lambda *r: {"c": "raise", "builds": [list(x) for x in r]}  # noqa: E731
+turn = lambda *r: {"c": "turn", "orbits": [list(x) for x in r]}  # noqa: E731
 
 
-class Hexes(unittest.TestCase):
-    def test_neighbours_are_symmetric_and_distance_one(self):
-        hx = hexes(9, 7)
-        for i in range(hx.n):
-            for j in hx.nb[i]:
-                self.assertIn(i, hx.nb[j])
-                self.assertEqual(hx.dist(i, j), 1)
-            self.assertLessEqual(len(hx.nb[i]), 6)
-        self.assertEqual(len(hx.nb[3 * 9 + 4]), 6)
+class Sky(unittest.TestCase):
+    def test_every_deal_is_fair(self):
+        for n in SPOKES:
+            for seed in range(6):
+                g = deal(n, seed, rounds=(8, 12, 16)[seed % 3])
+                thrones = [w for w in g.worlds if w["kind"] == "throne"]
+                self.assertEqual(len(thrones), n)
+                self.assertEqual({w["orbit"] for w in thrones}, {HOME_ORBIT})
+                marks = sorted(w["mark"] for w in thrones)
+                self.assertEqual({(b - a) % g.spokes for a, b in zip(marks, marks[1:] + marks[:1])} - {0}, {g.spokes // n})
+                self.assertEqual(len({(w["orbit"], w["mark"]) for w in g.worlds}), len(g.worlds), "no two worlds in one spot")
+                self.assertEqual(len({w["name"] for w in g.worlds}), len(g.worlds))
+                self.assertEqual([len(g.held(s)) for s in range(n)], [1] * n)
+                for s in range(n):
+                    self.assertGreaterEqual(len(g.links_for(s)[g.held(s)[0]["id"]]), 3, "every throne has somewhere to go")
+                final = sky.lines(g.worlds, g.turned, g.spokes, sky.burned_by(g.rounds, g.rounds - 1), g.rounds)
+                self.assertGreaterEqual(len(final), 2, "the finale is worth fighting for")
 
-    def test_within_and_rings(self):
-        hx = hexes(11, 11)
-        mid = 5 * 11 + 5
-        self.assertEqual(len(hx.within(mid, 1)), 7)
-        self.assertEqual(len(hx.within(mid, 2)), 19)
-        self.assertEqual(len(hx.ring(mid, 2)), 12)
-        for t in hx.within(mid, 3):
-            self.assertLessEqual(hx.dist(mid, t), 3)
+    def test_the_forecast_comes_true(self):
+        g = deal(4, 3)
+        ahead = {k: sky.lines(g.worlds, g.turned, g.spokes, sky.burned_by(g.rounds, k - 1), k) for k in range(1, g.rounds + 1)}
+        while g.phase != "over":
+            if g.phase == "plan":
+                for h in g.houses:
+                    g.lock(h["pid"], [])
+            g.resolve(random.Random(0))
+            if g.phase == "reveal":
+                self.assertEqual([ln["worlds"] for ln in g.report["lines"]], ahead[g.round_no])
 
+    def test_links_follow_the_sky(self):
+        g = board([("ore", 3, 0, 0, 3), ("ice", 3, 5, 1, 3), ("gas", 3, 8, None, 0), ("ore", 2, 1, None, 0),
+                   ("ore", 2, 2, None, 0), ("gas", 4, 11, None, 0), ("gas", 1, 0, None, 0)], houses=("ismere", "thessal"))
+        self.assertEqual(g.links_for(0)[0], {1, 2, 3, 5})  # both ring neighbours, one mark away in and out
+        self.assertIn(4, g.links_for(1)[0])  # Thessal crosses two marks
+        self.assertNotIn(6, g.links_for(1)[0], "never two orbits at once")
+        play(g)
+        self.assertNotEqual(g.links_for(0)[0], {1, 2, 3, 5}, "the map moved")
 
-class MapGen(unittest.TestCase):
-    def test_every_size_and_world_type(self):
-        for size in range(1, 7):
-            for mt in range(4):
-                n = {1: 3, 2: 4, 3: 6, 4: 8, 5: 8, 6: 8}[size]
-                tribes = list(TRIBE_IDS[:n])
-                m = generate(random.Random(size * 7 + mt), tribes=tribes, size=size, map_type=mt, crown=mt == 1)
-                w, h = MAP_SIZES[size]
-                self.assertEqual((m["w"], m["h"]), (w, h))
-                self.assertEqual(len(m["terrain"]), w * h)
-                hx = hexes(w, h)
-                caps = [c["tile"] for c in m["cities"] if c["seat"] is not None]
-                self.assertEqual(len(caps), n)
-                for a in caps:
-                    self.assertIn(m["terrain"][a], LAND)
-                    for b in caps:
-                        if a != b:
-                            self.assertGreaterEqual(hx.dist(a, b), 3)
-                    food = sum(1 for t in hx.nb[a] if t in m["res"])
-                    self.assertGreaterEqual(food, 2, "every capital gets food next door")
-                tiles = [c["tile"] for c in m["cities"]] + m["ruins"] + list(m["lairs"])
-                self.assertEqual(len(tiles), len(set(tiles)))
-                if mt == 1:
-                    self.assertIsNotNone(m["crown"])
-
-    def test_same_seed_same_world(self):
-        a = generate(random.Random(9), tribes=["ironpeak", "tidekin"], size=2, map_type=2)
-        b = generate(random.Random(9), tribes=["ironpeak", "tidekin"], size=2, map_type=2)
-        self.assertEqual(a, b)
-
-    def test_too_many_tribes_for_a_tiny_map(self):
-        with self.assertRaises(MapError):
-            check_size(1, 5)
-        with self.assertRaises(SovError):
-            Game.start([{"id": f"p{i}", "name": "x", "tribe": "ironpeak", "ai": True} for i in range(5)], size=1)
-
-    def test_tribe_homelands(self):
-        for tribe in ("tidekin", "greenwardens"):
-            m = generate(random.Random(3), tribes=[tribe, "ironpeak"], size=2, map_type=1)
-            hx = hexes(m["w"], m["h"])
-            cap = next(c["tile"] for c in m["cities"] if c["seat"] == 0)
-            near = hx.within(cap, 3)
-            if tribe == "tidekin":
-                self.assertTrue(any(m["terrain"][t] in "wo" for t in hx.nb[cap]))
-            else:
-                self.assertGreater(sum(1 for t in near if m["terrain"][t] == "f"), 5)
+    def test_gates_link_everything_you_hold(self):
+        g = board([("ore", 3, 0, 0, 3, "gate"), ("ice", 0, 6, 0, 0), ("gas", 3, 6, 1, 3)])
+        self.assertIn(1, g.links_for(0)[0])
+        self.assertIn(0, g.links_for(0)[1])
+        self.assertNotIn(1, g.links_for(1)[0], "only for its owner")
 
 
-class Setup(unittest.TestCase):
-    def ents(self, n, **kw):
-        return [{"id": f"p{i}", "name": f"P{i}", "tribe": TRIBE_IDS[i], "ai": True, **kw} for i in range(n)]
-
-    def test_start(self):
-        g = Game.start(self.ents(3), rng=random.Random(2))
-        self.assertEqual(g.round_no, 1)
-        for pid in g.order:
-            self.assertEqual(len(g.my_cities(pid)), 1)
-            self.assertGreaterEqual(len(g.my_units(pid)), 1)
-            self.assertIn(TRIBES[g.players[pid]["tribe"]]["tech"], g.players[pid]["techs"])
-        self.assertEqual(len(g.slots), 1, "everyone starts at peace and moves together")
-
-    def test_war_start_is_sequential(self):
-        g = Game.start(self.ents(4), rng=random.Random(2), peace_start=False)
-        self.assertEqual([len(s) for s in g.slots], [1, 1, 1, 1])
-
-    def test_teams_share_a_slot_and_are_allies(self):
-        ents = self.ents(4)
-        for i, e in enumerate(ents):
-            e["team"] = 1 + i % 2
-        g = Game.start(ents, rng=random.Random(2), peace_start=False, teams=2)
-        self.assertEqual(sorted(len(s) for s in g.slots), [2, 2])
-        for slot in g.slots:
-            a, b = slot
-            self.assertEqual(g.relation(a, b), "ally")
-            self.assertEqual(g.players[a]["team"], g.players[b]["team"])
-
-    def test_need_two_tribes(self):
-        with self.assertRaises(SovError):
-            Game.start(self.ents(1))
-
-
-class Movement(unittest.TestCase):
-    def test_costs_and_roads(self):
-        g = world(["gggffgg"] * 3, rel="peace")
-        u = unit(g, "a", "warrior", 7)  # row 1, col 0
-        r = g.reach(u)
-        self.assertIn(9, r)  # two open steps
-        self.assertNotIn(10, r)  # forest costs 2 moves
-        g.road_set |= {7, 8, 9, 10, 11}
-        g.roads = sorted(g.road_set)
-        self.assertIn(11, g.reach(u), "roads halve the cost")
-
-    def test_full_moves_can_always_step_once(self):
-        g = world(["gm", "gg"], rel="peace")
-        g.players["a"]["techs"] = ["climbing"]
-        u = unit(g, "a", "catapult", 0)
-        self.assertIn(1, g.reach(u), "a fresh unit can always take one step, even onto a mountain")
-
-    def test_mountains_need_climbing(self):
-        g = world(["gmg"] * 3, rel="peace")
-        u = unit(g, "a", "warrior", 0)
-        self.assertNotIn(1, g.reach(u))
-        g.players["a"]["techs"].append("climbing")
-        self.assertIn(1, g.reach(u))
-
-    def test_zone_of_control_stops_movement(self):
-        g = world(OPEN)
-        u = unit(g, "a", "rider", 3 * 7 + 0)
-        unit(g, "b", "warrior", 3 * 7 + 3)
-        r = g.reach(u)
-        self.assertIn(3 * 7 + 2, r)
-        self.assertEqual(r[3 * 7 + 2][0], 0, "next to an enemy: no moves left")
-        self.assertNotIn(3 * 7 + 4, r, "can't slip past")
-        scout = unit(g, "a", "scout", 6 * 7 + 2)
-        self.assertTrue(any(left > 0 for t, (left, _) in g.reach(scout).items() if g.hx.dist(t, 3 * 7 + 3) == 1),
-                        "scouts slip past zones of control")
-
-    def test_peace_closes_borders(self):
-        g = world(OPEN, rel="peace")
-        g.add_city(3 * 7 + 4, "b", capital=True)
-        u = unit(g, "a", "warrior", 3 * 7 + 1)
-        r = g.reach(u)
-        self.assertNotIn(3 * 7 + 3, r)
-        with self.assertRaises(SovError):
-            g.move("a", u["id"], 3 * 7 + 3)
-        g.rel[_key("a", "b")] = "war"
-        g._vis = {}
-        self.assertIn(3 * 7 + 3, g.reach(u))
-
-    def test_embarking_needs_sailing_and_ends_the_move(self):
-        g = world(["ggwwg"] * 3, rel="peace")
-        u = unit(g, "a", "warrior", 1)
-        self.assertNotIn(2, g.reach(u))
-        g.players["a"]["techs"].append("sailing")
-        r = g.reach(u)
-        self.assertIn(2, r)
-        self.assertEqual(r[2][0], 0)
-        g.move("a", u["id"], 2)
-        self.assertTrue(u["emb"])
-        self.assertEqual(u["mp"], 0)
-
-    def test_ships_stay_at_sea(self):
-        g = world(["gwwwg"] * 3, rel="peace")
-        g.players["a"]["techs"].append("sailing")
-        s = unit(g, "a", "galley", 1)
-        r = g.reach(s)
-        self.assertNotIn(0, r)
-        self.assertNotIn(4, r)
-        self.assertIn(3, r)
-
-    def test_move_validation(self):
-        g = world(OPEN)
-        u = unit(g, "a", "warrior", 0)
-        with self.assertRaises(SovError):
-            g.move("a", u["id"], 40)
-        with self.assertRaises(SovError):
-            g.move("b", u["id"], 1)
-        with self.assertRaises(SovError):
-            g.move("a", u["id"], "1")
-        g.move("a", u["id"], 1)
-        self.assertEqual(u["tile"], 1)
-        self.assertTrue(u["moved"])
-
-
-class Combat(unittest.TestCase):
+class Commands(unittest.TestCase):
     def setUp(self):
-        self.g = world(OPEN)
+        self.g = board([("throne", 3, 0, 0, 5), ("throne", 3, 6, 1, 5), ("ore", 3, 1, 0, 0), ("ice", 2, 0, None, 0),
+                        ("gas", 4, 0, None, 0), ("ore", 0, 3, 0, 0)])
 
-    def test_even_fight_numbers(self):
-        g = self.g
-        a = unit(g, "a", "warrior", 3 * 7 + 2)
-        d = unit(g, "b", "warrior", 3 * 7 + 3)
-        pv = g.preview(a, d)
-        self.assertEqual((pv["dmg"], pv["ret"], pv["kill"]), (5, 3, False))
-        g.attack("a", a["id"], d["tile"])
-        self.assertEqual(d["hp"], 5)
-        self.assertEqual(a["hp"], 7)
-        self.assertEqual(a["mp"], 0)
+    def refuse(self, *plan, g=None, seat=0):
         with self.assertRaises(SovError):
-            g.attack("a", a["id"], d["tile"])
+            (g or self.g).check_plan(seat, list(plan))
 
-    def test_dug_in_defenders_are_tougher(self):
-        g = self.g
-        a = unit(g, "a", "warrior", 3 * 7 + 2)
-        d = unit(g, "b", "warrior", 3 * 7 + 3, fort=True)
-        pv = g.preview(a, d)
-        self.assertEqual((pv["dmg"], pv["ret"]), (4, 4))
+    def test_two_different_commands_at_most(self):
+        self.refuse(harvest(0), harvest(2))
+        self.refuse(harvest(0), forge([0, 1]), sail([0, 2, 1]))
+        self.g.check_plan(0, [harvest(0), forge([0, 1])])
+        self.g.check_plan(0, [])
 
-    def test_flanking(self):
-        g = self.g
-        d = unit(g, "b", "warrior", 3 * 7 + 3)
-        a = unit(g, "a", "warrior", 3 * 7 + 2)
-        base = g.preview(a, d)["dmg"]
-        others = [t for t in g.hx.nb[d["tile"]] if t != a["tile"]][:2]
-        for t in others:
-            unit(g, "a", "warrior", t)
-        self.assertGreater(g.preview(a, d)["dmg"], base)
+    def test_harvest(self):
+        self.g.houses[0]["stock"] = {"ore": 1, "ice": 0, "gas": 5}
+        play(self.g, [harvest(0, 2, 5)])
+        # the throne pays the scarcest (ice), the ore world 1, and the orbit nearest the star pays double
+        self.assertEqual(self.g.report["harvest"], [[0, 0, "ice", 1], [0, 2, "ore", 1], [0, 5, "ore", 2]])
+        self.assertEqual(self.g.houses[0]["stock"], {"ore": 4, "ice": 1, "gas": 5})
 
-    def test_kill_and_advance(self):
-        g = self.g
-        a = unit(g, "a", "swordsman", 3 * 7 + 2)
-        d = unit(g, "b", "warrior", 3 * 7 + 3, hp=3)
-        g.attack("a", a["id"], d["tile"])
-        self.assertNotIn(d["id"], g.units)
-        self.assertEqual(a["tile"], 3 * 7 + 3)
-        self.assertEqual(a["kills"], 1)
+    def test_harvest_limits(self):
+        self.refuse(harvest())
+        self.refuse(harvest(0, 0))
+        self.refuse(harvest(1))
+        self.refuse(harvest(3))
+        self.g.houses[0]["charge"]["harvest"] = 1
+        self.refuse(harvest(0, 2, 5))
 
-    def test_ranged_attacks_draw_no_counter_from_afar(self):
-        g = self.g
-        a = unit(g, "a", "archer", 3 * 7 + 1)
-        d = unit(g, "b", "warrior", 3 * 7 + 3)
-        pv = g.preview(a, d)
-        self.assertEqual(pv["ret"], 0)
-        g.attack("a", a["id"], d["tile"])
-        self.assertEqual(a["hp"], 10)
-        self.assertEqual(a["tile"], 3 * 7 + 1, "archers don't advance")
+    def test_forge_spends_this_rounds_harvest(self):
+        self.g.houses[0]["stock"] = {"ore": 0, "ice": 0, "gas": 0}
+        self.refuse(forge([0, 1]))
+        self.refuse(harvest(2), forge([0, 2]))
+        play(self.g, [forge([2, 1]), harvest(2)])  # the order you list them in doesn't matter
+        self.assertEqual(self.g.worlds[2]["ships"], 1)
+        self.assertEqual(self.g.houses[0]["stock"]["ore"], 0)
 
-    def test_brace_and_charge(self):
-        g = self.g
-        spear = unit(g, "b", "spearman", 3 * 7 + 3)
-        rider = unit(g, "a", "rider", 3 * 7 + 2)
-        sword = unit(g, "a", "warrior", 2 * 7 + 3)
-        self.assertLess(g.preview(rider, spear)["dmg"], g.preview(sword, spear)["dmg"])
-        k = unit(g, "a", "knight", 4 * 7 + 3)
-        calm = g.preview(k, spear)["dmg"]
-        k["steps"] = 2
-        self.assertGreater(g.preview(k, spear)["dmg"], calm)
+    def test_forge_limit_grows_with_charge(self):
+        self.refuse(forge([0, 4]))
+        self.g.houses[0]["charge"]["forge"] = 4
+        self.g.check_plan(0, [forge([0, 3], [2, 2])])
+        self.refuse(forge([0, 3], [2, 3]))
+        self.refuse(forge([0, 1], [0, 1]))
 
-    def test_cities_and_walls_protect(self):
-        g = self.g
-        g.add_city(3 * 7 + 3, "b", capital=True)
-        d = unit(g, "b", "warrior", 3 * 7 + 3)
-        a = unit(g, "a", "warrior", 3 * 7 + 2)
-        open_dmg = 5
-        in_city = g.preview(a, d)["dmg"]
-        g.cities[g.city_at[3 * 7 + 3]]["walls"] = True
-        walled = g.preview(a, d)["dmg"]
-        self.assertLess(in_city, open_dmg)
-        self.assertLess(walled, in_city)
-        cat = unit(g, "a", "catapult", 3 * 7 + 0)
-        self.assertGreater(g.preview(cat, d)["dmg"], walled, "catapults crack walls")
+    def test_sail_limits(self):
+        self.refuse(sail([0, 1, 1], [0, 1, 2]))
+        self.refuse(sail([0, 5, 1]))
+        self.refuse(sail([0, 2, 6]))
+        self.refuse(sail([0, 2, 3], [0, 3, 3]))
+        self.refuse(sail([0, 2, 1], [0, 3, 1], [0, 4, 1]))
+        self.g.houses[0]["charge"]["sail"] = 3
+        self.g.check_plan(0, [sail([0, 2, 1], [0, 3, 1], [0, 4, 1])])
 
-    def test_catapults_set_up_before_firing(self):
-        g = self.g
-        cat = unit(g, "a", "catapult", 3 * 7 + 0)
-        unit(g, "b", "warrior", 3 * 7 + 3)
-        self.assertTrue(g.targets(cat))
-        g.move("a", cat["id"], 2 * 7 + 0)
-        self.assertFalse(g.targets(cat))
+    def test_new_ships_wait_a_round(self):
+        self.g.worlds[0]["ships"] = 0
+        self.refuse(forge([0, 2]), sail([0, 2, 1]))
 
-    def test_cant_attack_friends_or_at_peace(self):
-        g = world(OPEN, rel="peace")
-        a = unit(g, "a", "warrior", 3 * 7 + 2)
-        unit(g, "b", "warrior", 3 * 7 + 3)
-        self.assertEqual(g.targets(a), {})
+    def test_raise(self):
+        self.refuse(raise_([1, "lens"]))
+        self.refuse(raise_([0, "castle"]))
+        self.refuse(raise_([0, "lens"], [2, "lens"]))
+        self.g.houses[0]["charge"]["raise"] = 3
+        play(self.g, [raise_([0, "lens"], [2, "siphon"])])
+        self.assertEqual((self.g.worlds[0]["structure"], self.g.worlds[2]["structure"]), ("lens", "siphon"))
+        self.assertEqual(self.g.houses[0]["stock"], {"ore": 8, "ice": 7, "gas": 7})
+        self.g.resolve()
+        self.refuse(raise_([0, "lens"]))
+        play(self.g)
+        self.assertEqual(self.g.report["drips"], [[0, 2, "ore"]])
 
-    def test_promotion_after_three_kills(self):
-        g = self.g
-        a = unit(g, "a", "warrior", 0, kills=3)
-        self.assertTrue(g.can_promote(a))
-        g.promote("a", a["id"], "fierce")
-        self.assertEqual(g.stat(a, "atk"), 3)
-        self.assertFalse(g.can_promote(a))
-        with self.assertRaises(SovError):
-            g.promote("a", a["id"], "hardened")
+    def test_turn(self):
+        self.refuse(turn([1, 1]))  # holds nothing there
+        self.refuse(turn([3, 2]))
+        self.refuse(turn([3, 1.0]))
+        self.refuse(turn([3, True]))
+        self.refuse(turn([3, 1], [0, 1]))
+        self.g.houses[0]["charge"]["turn"] = 3
+        rep = play(self.g, [turn([3, 1], [0, -1])])
+        self.assertEqual(rep["spin"], [-1, 0, 0, 1, 0])
+        self.assertEqual(self.g.turned, [DRIFT[0] - 1, DRIFT[1], DRIFT[2], DRIFT[3] + 1, DRIFT[4]])
+        self.assertEqual(self.g.houses[0]["stock"]["gas"], 7)
 
-    def test_beasts_bite_back_and_pay_out(self):
-        g = self.g
-        g.lairs[3 * 7 + 3] = "wolf"
-        wolf = unit(g, WILD, "wolf", 3 * 7 + 3)
-        a = unit(g, "a", "swordsman", 3 * 7 + 2)
-        gold = g.players["a"]["gold"]
-        g.attack("a", a["id"], wolf["tile"])
-        if wolf["id"] not in g.units:
-            self.assertEqual(g.players["a"]["gold"], gold + 8)
-            self.assertNotIn(3 * 7 + 3, g.lairs)
-        a2 = unit(g, "b", "warrior", 0)
-        w2 = unit(g, WILD, "bear", 1)
-        g._end_round(random.Random(1))
-        self.assertLess(a2["hp"], 10, "beasts attack whatever stands next to them")
-        self.assertIn(w2["id"], g.units)
+    def test_rival_pushes_cancel_and_never_add_up(self):
+        rep = play(self.g, [turn([3, 1])], [turn([3, -1])])
+        self.assertEqual(rep["spin"][3], 0)
+        self.g.resolve()
+        rep = play(self.g, [turn([3, 1])], [turn([3, 1])])
+        self.assertEqual(rep["spin"][3], 1)
 
-
-class Cities(unittest.TestCase):
-    def test_neutral_village_captured_on_the_spot(self):
-        g = world(OPEN, rel="peace")
-        g.add_city(3 * 7 + 3, None, name="Fen")
-        u = unit(g, "a", "warrior", 3 * 7 + 2)
-        g.move("a", u["id"], 3 * 7 + 3)
-        g.capture("a", u["id"])
-        c = g.cities[g.city_at[3 * 7 + 3]]
-        self.assertEqual(c["owner"], "a")
-        self.assertEqual(g.terr[3 * 7 + 4], c["id"])
-        self.assertTrue(c["capital"], "first city becomes the capital")
-
-    def test_scouts_cant_capture(self):
-        g = world(OPEN, rel="peace")
-        g.add_city(3 * 7 + 3, None)
-        s = unit(g, "a", "scout", 3 * 7 + 3)
-        with self.assertRaises(SovError):
-            g.capture("a", s["id"])
-
-    def test_enemy_city_needs_a_turn_of_occupation(self):
-        g = world(OPEN)
-        g.add_city(0, "a", capital=True)
-        g.add_city(3 * 7 + 3, "b", capital=True)
-        g.add_city(6 * 7 + 6, "b")
-        u = unit(g, "a", "warrior", 3 * 7 + 2)
-        g.move("a", u["id"], 3 * 7 + 3)
-        with self.assertRaises(SovError):
-            g.capture("a", u["id"])
-        g._begin_turn("a")
-        g.capture("a", u["id"])
-        self.assertEqual(g.cities[g.city_at[3 * 7 + 3]]["owner"], "a")
-        self.assertEqual(g.players["b"]["capital"], g.city_at[6 * 7 + 6], "the capital moves")
-
-    def test_losing_the_last_city_ends_the_tribe(self):
-        g = world(OPEN)
-        g.add_city(0, "a", capital=True)
-        g.add_city(3 * 7 + 3, "b", capital=True)
-        unit(g, "b", "warrior", 6 * 7 + 6)
-        u = unit(g, "a", "warrior", 3 * 7 + 3)
-        g.capture_block(u, g.cities[g.city_at[3 * 7 + 3]])
-        g.capture("a", u["id"])
-        self.assertFalse(g.players["b"]["alive"])
-        self.assertFalse(g.my_units("b"))
-        self.assertEqual(g.phase, "over")
-        self.assertEqual(g.winners, ["a"])
-
-    def test_growth_and_rewards(self):
-        g = world(OPEN, rel="peace")
-        c = g.add_city(3 * 7 + 3, "a", capital=True)
-        g._grow(c, 2)
-        self.assertEqual((c["level"], c["pop"], c["pending"]), (2, 0, [2]))
-        with self.assertRaises(SovError):
-            g.choose("a", c["id"], "walls")
-        g.choose("a", c["id"], "workshop")
-        self.assertEqual(c["bonus"], 1)
-        g._grow(c, 3)
-        g.choose("a", c["id"], "walls")
-        self.assertTrue(c["walls"])
-        g._grow(c, 4)
-        g.choose("a", c["id"], "borders")
-        self.assertEqual(c["radius"], 2)
-        self.assertEqual(sum(1 for cid in g.terr.values() if cid == c["id"]), 19)
-
-    def test_auto_reward_at_end_of_turn(self):
-        g = world(OPEN, rel="peace")
-        c = g.add_city(3 * 7 + 3, "a", capital=True)
-        g._grow(c, 2)
-        g.end_turn("a")
-        self.assertEqual(c["pending"], [])
-        self.assertEqual(len(c["perks"]), 1)
-
-    def test_training_rules(self):
-        g = world(OPEN, rel="peace")
-        c = g.add_city(3 * 7 + 3, "a", capital=True)
-        g.players["a"]["gold"] = 50
-        g.train("a", c["id"], "warrior")
-        u = g.units[g.at[c["tile"]]]
-        self.assertTrue(u["fresh"])
-        self.assertFalse(g.can_move(u))
-        with self.assertRaises(SovError):
-            g.train("a", c["id"], "warrior")
-        self.assertIn("Needs", g.train_block("a", c, "archer") or "")
-        self.assertEqual(g.army_cap("a"), 2)
-
-    def test_unique_units_replace_the_base_unit(self):
-        self.assertIn("ranger", trainable_for("greenwardens"))
-        self.assertNotIn("archer", trainable_for("greenwardens"))
-        self.assertIn("sellsword", trainable_for("goldmarch"))
-        g = world(OPEN, rel="peace", tribes=["goldmarch", "ironpeak"])
-        c = g.add_city(3 * 7 + 3, "a", capital=True)
-        g.players["a"]["gold"] = 20
-        g.train("a", c["id"], "sellsword")  # needs no tech
-
-
-class Economy(unittest.TestCase):
-    def test_income(self):
-        g = world(OPEN, rel="peace")
-        c = g.add_city(3 * 7 + 3, "a", capital=True)
-        self.assertEqual(g.income("a"), 1 + 2)
-        g.players["a"]["techs"].append("writing")
-        self.assertEqual(g.income("a"), 4)
-        c["bonus"] = 2
-        self.assertEqual(g.income("a"), 6)
-        g.imp[3 * 7 + 4] = "mine"
-        self.assertEqual(g.income("a"), 7)
-
-    def test_besieged_city_pays_nothing(self):
-        g = world(OPEN)
-        g.add_city(0, "a", capital=True)
-        c = g.add_city(3 * 7 + 3, "a")
-        unit(g, "b", "warrior", 3 * 7 + 3)
-        self.assertTrue(g.besieged(c))
-        self.assertEqual(g.income("a"), 3)
-
-    def test_tech_costs_and_discounts(self):
-        g = world(OPEN, rel="peace")
-        g.add_city(0, "a", capital=True)
-        self.assertEqual(g.tech_cost("a", "riding"), TECH_BASE[1])
-        g.add_city(6 * 7 + 6, "a")
-        self.assertEqual(g.tech_cost("a", "riding"), TECH_BASE[1] + 1)
-        self.assertEqual(g.tech_cost("a", "roads"), TECH_BASE[2] + 2)
-        g.players["b"]["techs"].append("riding")
-        g.players["a"]["met"] = ["b"]
-        self.assertLess(g.tech_cost("a", "riding"), TECH_BASE[1] + 1)
-        with self.assertRaises(SovError):
-            g.research("a", "roads")  # needs riding first
-
-    def test_harvest_and_buildings(self):
-        g = world(OPEN, rel="peace")
-        c = g.add_city(3 * 7 + 3, "a", capital=True)
-        g.players["a"]["gold"] = 100
-        g.players["a"]["techs"] += ["foraging", "agriculture", "irrigation"]
-        g.res[3 * 7 + 2] = "fruit"
-        g.res[3 * 7 + 4] = "grain"
-        g.build("a", 3 * 7 + 2, "gather")
-        self.assertNotIn(3 * 7 + 2, g.res)
-        self.assertEqual(c["level"], 1)
-        self.assertEqual(c["pop"], 1)
-        g.build("a", 3 * 7 + 4, "farm")
-        self.assertEqual(g.imp[3 * 7 + 4], "farm")
-        self.assertEqual(c["level"], 2)
-        with self.assertRaises(SovError):
-            g.build("a", 0, "gather")  # outside the borders
-        mill = next(t for t in g.hx.nb[3 * 7 + 4] if g._open_tile(t) and g.terr.get(t) == c["id"])
-        before = (c["level"], c["pop"])
-        g.build("a", mill, "mill")
-        self.assertNotEqual((c["level"], c["pop"]), before)
-        other = next(t for t, cid in g.terr.items() if cid == c["id"] and g._open_tile(t)
-                     and any(g.imp.get(n) == "farm" for n in g.hx.nb[t]))
-        self.assertIn("already has", g.build_block("a", other, "mill") or "")
-
-    def test_wonders_are_one_of_a_kind(self):
-        g = world(OPEN, rel="peace")
-        ca = g.add_city(1 * 7 + 1, "a", capital=True)
-        cb = g.add_city(5 * 7 + 5, "b", capital=True)
-        for p in ("a", "b"):
-            g.players[p]["gold"] = 100
-            g.players[p]["techs"] += ["banking"]
-        spot_a = next(t for t, cid in g.terr.items() if cid == ca["id"] and g._open_tile(t))
-        spot_b = next(t for t, cid in g.terr.items() if cid == cb["id"] and g._open_tile(t))
-        g.build("a", spot_a, "w:bazaar")
-        self.assertEqual(g._wonder_owner("bazaar"), "a")
-        g.slots = [["a", "b"]]
-        with self.assertRaises(SovError):
-            g.build("b", spot_b, "w:bazaar")
-        self.assertEqual(g.income_parts("a")["other"], 4)
-
-    def test_feast(self):
-        g = world(OPEN, rel="peace")
-        c = g.add_city(3 * 7 + 3, "a", capital=True)
-        g.players["a"]["gold"] = 30
-        with self.assertRaises(SovError):
-            g.feast("a", c["id"])
-        g.players["a"]["techs"].append("festivals")
-        g.feast("a", c["id"])
-        self.assertEqual(c["pop"], 1)
-        with self.assertRaises(SovError):
-            g.feast("a", c["id"])
-
-    def test_pillage(self):
-        g = world(OPEN)
-        g.add_city(3 * 7 + 3, "b", capital=True)
-        g.imp[3 * 7 + 4] = "mine"
-        u = unit(g, "a", "warrior", 3 * 7 + 4)
-        g.pillage("a", u["id"])
-        self.assertNotIn(3 * 7 + 4, g.imp)
-        self.assertEqual(g.players["a"]["gold"], 5 + 4)  # frostfang pillage pays double
-
-
-class Diplomacy(unittest.TestCase):
-    def test_war_starts_next_round(self):
-        g = world(OPEN, rel="peace")
-        g.add_city(0, "a", capital=True)
-        g.add_city(6 * 7 + 6, "b", capital=True)
-        g.declare_war("a", "b")
-        self.assertEqual(g.relation("a", "b"), "peace")
-        with self.assertRaises(SovError):
-            g.declare_war("a", "b")
-        g._new_round(random.Random(1))
-        self.assertEqual(g.relation("a", "b"), "war")
-        self.assertEqual(len(g.slots), 2, "enemies no longer move together")
-
-    def test_peace_and_truce(self):
-        g = world(OPEN)
-        g.add_city(0, "a", capital=True)
-        g.add_city(6 * 7 + 6, "b", capital=True)
-        g.players["b"]["ai"] = False
-        g.propose("a", "b", "peace")
-        o = g.offers[0]
-        g.respond("b", o["id"], True)
-        g._new_round(random.Random(1))
-        self.assertEqual(g.relation("a", "b"), "peace")
-        with self.assertRaises(SovError):
-            g.declare_war("a", "b")
-        self.assertEqual(len(g.slots), 1)
-
-    def test_alliance_shares_sight_and_mutual_offer_accepts(self):
-        g = world(["g" * 11] * 3, rel="peace")
-        g.add_city(0, "a", capital=True)
-        g.add_city(10, "b", capital=True)
-        self.assertNotIn(10, g.sight_of("a"))
-        g.propose("a", "b", "alliance")
-        g.propose("b", "a", "alliance")  # crossing offers seal it
-        g._new_round(random.Random(1))
-        self.assertEqual(g.relation("a", "b"), "ally")
-        self.assertIn(10, g.sight_of("a"))
-        g.break_alliance("a", "b")
-        g._new_round(random.Random(1))
-        self.assertEqual(g.relation("a", "b"), "peace")
-
-    def test_ai_answers_offers(self):
-        g = world(OPEN)
-        g.add_city(0, "a", capital=True)
-        g.add_city(6 * 7 + 6, "b", capital=True)
-        g.players["b"]["ai"] = True
-        for k in range(4):
-            unit(g, "a", "swordsman", 1 + k)
-        g.propose("a", "b", "peace")
-        self.assertEqual(g.offers, [], "the AI answers at once")
-        self.assertTrue(any(ch["to"] == "peace" for ch in g.pending), "a much weaker AI takes peace")
-
-
-class Victory(unittest.TestCase):
-    def test_crown(self):
-        g = world(OPEN)
-        g.settings["victory"] = 1
-        g.add_city(0, "a", capital=True)
-        g.add_city(6 * 7 + 6, "b", capital=True)
-        crown = g.add_city(3 * 7 + 3, None, name="The Crown", level=3, crown=True)
-        g.crown = crown["id"]
-        u = unit(g, "a", "warrior", 3 * 7 + 3)
-        g.capture("a", u["id"])
-        self.assertEqual(g.crown_holder, "a")
-        for _ in range(CROWN_HOLD):
-            self.assertEqual(g.phase, "play")
-            g._new_round(random.Random(1))
-        self.assertEqual(g.phase, "over")
-        self.assertEqual(g.winners, ["a"])
-
-    def test_score_limit(self):
-        g = world(OPEN, rel="peace")
-        g.settings.update(victory=2, rounds=3)
-        g.add_city(0, "a", capital=True)
-        c = g.add_city(6 * 7 + 6, "b", capital=True)
-        c["level"] = 4
+    def test_charge(self):
+        play(self.g, [harvest(0), forge([0, 1])])
+        self.assertEqual(self.g.houses[0]["charge"], {"harvest": 1, "forge": 1, "sail": 3, "raise": 3, "turn": 3})
         for _ in range(3):
-            g._new_round(random.Random(1))
-        self.assertEqual(g.phase, "over")
-        self.assertEqual(g.winners, ["b"])
+            self.g.resolve()
+            play(self.g)
+        self.assertEqual(set(self.g.houses[0]["charge"].values()), {MAX_CHARGE})
 
-    def test_last_human_falling_ends_the_game(self):
-        g = Game.start([{"id": "hum", "name": "Me", "tribe": "ironpeak"},
-                        {"id": "ai1", "name": "Bot", "tribe": "tidekin", "ai": True}], rng=random.Random(4))
-        for c in g.my_cities("hum"):
-            c["owner"] = "ai1"
-        g._check_alive("hum")
-        self.assertEqual(g.phase, "over")
-        self.assertEqual(g.winners, ["ai1"])
-
-
-class FogAndViews(unittest.TestCase):
-    def test_views_hide_what_you_cant_see(self):
-        g = Game.start([{"id": "aa", "name": "A", "tribe": "ironpeak"}, {"id": "bb", "name": "B", "tribe": "tidekin"},
-                        {"id": "cc", "name": "C", "tribe": "goldmarch", "ai": True}], rng=random.Random(11), size=3)
-        v = g.view("aa")
-        seen = g.sight_of("aa")
-        ex = g.players["aa"]["explored"]
-        for u in v["units"]:
-            self.assertIn(u["t"], seen)
-            if u["o"] != g.players["aa"]["seat"]:
-                self.assertNotIn("mp", u)
-                self.assertNotIn("kills", u)
-        for i, ch in enumerate(v["terrain"]):
-            self.assertEqual(ch != " ", ex[i] == "1")
-        for t in v["res"]:
-            self.assertEqual(ex[int(t)], "1")
-        for c in v["cities"]:
-            if c["o"] != g.players["aa"]["seat"]:
-                self.assertNotIn("pop", c)
-        self.assertIn("mine", v)
-        self.assertTrue(all("gold" not in row for row in v["players"]), "nobody sees anyone else's gold")
-        bv = g.view("bb")
-        self.assertNotEqual(v["mine"], bv["mine"])
-        spectator = g.view("someone-else")
-        self.assertNotIn(" ", spectator["terrain"])
-        self.assertNotIn("mine", spectator)
-
-    def test_unit_actions_listed_only_on_your_turn(self):
-        g = Game.start([{"id": "aa", "name": "A", "tribe": "ironpeak"}, {"id": "bb", "name": "B", "tribe": "tidekin"}],
-                       rng=random.Random(5), peace_start=False)
-        first, second = g.slots[0][0], g.slots[1][0]
-        self.assertTrue(g.view(first)["mine"]["can"])
-        self.assertFalse(g.view(second)["mine"]["can"])
-        self.assertIsNotNone(g.legal_for(first))
-        self.assertIsNone(g.legal_for(second))
+    def test_nonsense_is_refused_not_crashed_on(self):
+        junk = [None, 3, "x", {}, [], [[]], [None], {"c": "harvest"}, {"c": "nuke"}, harvest("0"), harvest(None), harvest([0]), harvest({}),
+                harvest(True), harvest(-1), harvest(99), forge([0]), forge([0, "1"]), forge([0, 0]), forge([0, -1]), forge([0, True]),
+                forge([[0], 1]), sail([0, 2]), sail([0, None, 1]), sail([0, 2, 0]), sail([{}, 2, 1]), raise_([0, None]), raise_([0, []]),
+                raise_([[0], "lens"]), turn([None, 1]), turn([9, 1]), turn([-1, 1]), turn([3, None]), turn([3, [1]]), turn([[3], 1]),
+                {"c": "forge", "ships": [[0, 1]] * 50}, {"c": "sail", "moves": {}}]
+        for c in junk:
+            with self.subTest(order=c):
+                with self.assertRaises(SovError):
+                    self.g.lock("p0", [c])
+        for whole in (None, "x", 5, {}, [harvest(0)] * 9):
+            with self.assertRaises(SovError):
+                self.g.lock("p0", whole)
+        self.assertEqual(self.g.plans, {})
 
 
-class Persistence(unittest.TestCase):
-    def test_round_trip(self):
-        g = Game.start([{"id": f"p{i}", "name": f"P{i}", "tribe": TRIBE_IDS[i], "ai": True} for i in range(4)],
-                       rng=random.Random(3), victory=1)
-        for _ in range(30):
-            g.maybe_advance(random.Random(1))
-        data = json.loads(json.dumps(g.to_dict()))
-        g2 = Game.from_dict(data)
-        self.assertEqual(json.loads(json.dumps(g2.to_dict())), data)
-        self.assertEqual(g2.view("p0"), g.view("p0"))
-        data["version"] = "old"
+class Battles(unittest.TestCase):
+    """World 2 is the prize; worlds 0 and 1 (and 3) launch at it."""
+
+    def fight(self, a, b=0, *, owner=None, ships=0, structure=None, kind="ore", houses=("halcyon", "vael", "orsa")):
+        g = board([("ore", 3, 0, 0, 20), ("ore", 3, 2, 1, 20), (kind, 3, 1, owner, ships, structure), ("gas", 4, 6, 2, 1)], houses=houses)
+        play(g, [sail([0, 2, a])] if a else [], [sail([1, 2, b])] if b else [])
+        return g, g.worlds[2]
+
+    def test_free_worlds_fall_to_anyone(self):
+        g, w = self.fight(1)
+        self.assertEqual((w["owner"], w["ships"]), (0, 1))
+        self.assertEqual(g.report["battles"], [])
+
+    def test_bigger_force_wins_and_pays_the_smaller(self):
+        g, w = self.fight(5, 3)
+        self.assertEqual((w["owner"], w["ships"]), (0, 2))
+        self.assertEqual(g.report["battles"][0]["force"], {"0": 5, "1": 3})
+
+    def test_dead_heat_destroys_everyone(self):
+        _, w = self.fight(4, 4)
+        self.assertEqual((w["owner"], w["ships"]), (None, 0))
+        _, w = self.fight(4, 4, owner=2, ships=1)
+        self.assertEqual((w["owner"], w["ships"]), (2, 0))
+
+    def test_every_held_world_has_a_militia(self):
+        _, w = self.fight(1, owner=1)
+        self.assertEqual((w["owner"], w["ships"]), (1, 0))  # 1 against 1: a tie holds
+        g, w = self.fight(2, owner=1)
+        self.assertEqual((w["owner"], w["ships"]), (0, 1))
+        self.assertEqual(g.houses[0]["tally"]["captured"], 1)
+
+    def test_guards_add_up(self):
+        for houses, kind, structure, guard in [(("halcyon", "vael", "orsa"), "ore", None, 1), (("halcyon", "vael", "orsa"), "throne", None, 2),
+                                               (("halcyon", "vael", "orsa"), "ore", "bastion", 3), (("halcyon", "ismere", "orsa"), "throne", "bastion", 5)]:
+            with self.subTest(guard=guard):
+                _, w = self.fight(guard, owner=1, kind=kind, structure=structure, houses=houses)
+                self.assertEqual(w["owner"], 1)
+                _, w = self.fight(guard + 1, owner=1, kind=kind, structure=structure, houses=houses)
+                self.assertEqual((w["owner"], w["ships"], w["structure"]), (0, 1, structure))
+
+    def test_a_guard_takes_losses_before_ships(self):
+        _, w = self.fight(3, owner=1, ships=4)
+        self.assertEqual((w["owner"], w["ships"]), (1, 2))
+
+    def test_korrin_hits_harder_and_is_paid(self):
+        g, w = self.fight(1, owner=1, houses=("korrin", "vael", "orsa"))
+        self.assertEqual((w["owner"], w["ships"]), (0, 1))
+        self.assertEqual(g.houses[0]["radiance"], 2)
+        g, w = self.fight(2, 2, houses=("korrin", "vael", "orsa"))
+        self.assertIsNone(w["owner"], "no edge over an unclaimed world")
+
+    def test_defender_can_reinforce_and_attackers_swap_worlds(self):
+        _, w = self.fight(3, 2, owner=1, ships=1)
+        self.assertEqual((w["owner"], w["ships"]), (1, 1))
+        g = board([("ore", 3, 0, 0, 2), ("ore", 3, 1, 1, 2), ("gas", 4, 6, 1, 0)])
+        play(g, [sail([0, 1, 2])], [sail([1, 0, 2])])
+        self.assertEqual([w["owner"] for w in g.worlds], [0, 0, 1], "Ismere's empty world ties 2 against 2 and holds")
+
+    def test_three_way(self):
+        g = board([("ore", 3, 0, 0, 9), ("ore", 3, 2, 1, 9), ("ore", 3, 1, None, 0), ("gas", 4, 1, 2, 9)], houses=("halcyon", "vael", "orsa"))
+        play(g, [sail([0, 2, 6])], [sail([1, 2, 4])], [sail([3, 2, 4])])
+        self.assertEqual((g.worlds[2]["owner"], g.worlds[2]["ships"]), (0, 2), "loses as many as the second force, not all of them")
+
+
+class Scoring(unittest.TestCase):
+    LINE = [(0, 3), (1, 2), (2, 1), (3, 0)]  # (orbit, mark now + drift) all meet at mark 6 after one round
+
+    def aligned(self, owners, structures=None, **kw):
+        ws = [("ore", o, (6 - DRIFT[o]) % 12, owners[o], 1, (structures or {}).get(o)) for o in range(len(owners))]
+        return board(ws + [("gas", 4, 0, 0, 1), ("gas", 4, 3, 1, 1)], houses=("ismere", "orsa"), **kw)
+
+    def test_triangle(self):
+        self.assertEqual([tri(n) for n in range(6)], [0, 1, 3, 6, 10, 15])
+
+    def test_conjunction_pays_by_strength(self):
+        g = self.aligned([0, 0, 1, None])
+        rep = play(g)
+        self.assertEqual(rep["lines"], [{"worlds": [0, 1, 2, 3], "points": {"0": 3, "1": 1}}])
+        self.assertEqual([h["radiance"] for h in g.houses], [3, 1])
+        self.assertEqual(g.history, [[3, 1]])
+
+    def test_two_worlds_are_not_a_conjunction(self):
+        g = self.aligned([0, 0])
+        self.assertEqual(play(g)["lines"], [])
+
+    def test_lens_counts_twice(self):
+        g = self.aligned([0, 0, 1], {0: "lens"})
+        play(g)
+        self.assertEqual([h["radiance"] for h in g.houses], [6, 1])
+
+    def test_last_sky_counts_double(self):
+        g = self.aligned([None, None, 0, 0, ], rounds=12, round_no=12)
+        g.burned = 0
+        rep = play(g)
+        self.assertTrue(rep["final"])
+        self.assertEqual(g.houses[0]["radiance"], 6)
+
+    def test_turning_can_spoil_it(self):
+        g = self.aligned([0, 0, 1])
+        play(g, [], [turn([2, 1])])
+        self.assertEqual([h["radiance"] for h in g.houses], [0, 0])
+
+
+class DyingStar(unittest.TestCase):
+    def test_it_swallows_orbits_on_schedule(self):
+        for rounds, when in LENGTHS.items():
+            g = deal(3, 2, rounds)
+            seen = []
+            while g.phase != "over":
+                b = g.burned
+                g.resolve(random.Random(1))
+                if g.burned > b:
+                    seen.append(g.round_no)
+            self.assertEqual(tuple(seen), when)
+
+    def test_worlds_burn_and_cinder_profits(self):
+        g = board([("ore", 0, 3, 0, 4, "lens"), ("ore", 0, 7, 1, 4), ("ice", 3, 0, 0, 1), ("gas", 4, 9, 1, 1), ("gas", 4, 2, 1, 1)], round_no=5)
+        rep = play(g)
+        self.assertEqual(rep["burned"], [0, 1])
+        self.assertEqual((g.worlds[0]["owner"], g.worlds[0]["ships"], g.worlds[0]["structure"]), (None, 0, None))
+        self.assertEqual([h["radiance"] for h in g.houses], [0, 3])
+        self.assertEqual([h["tally"]["burned"] for h in g.houses], [1, 1])
+        self.assertEqual(g.worlds[3]["ships"] + g.worlds[4]["ships"], 6, "the Ashborn escape")
+        self.assertEqual(g.worlds[2]["ships"], 1)
+        g.resolve()
         with self.assertRaises(SovError):
-            Game.from_dict(data)
+            g.check_plan(1, [sail([3, 0, 1])])
+        with self.assertRaises(SovError):
+            g.check_plan(0, [turn([0, 1])])
 
-    def test_leaving_player_hands_over_to_the_ai(self):
-        g = Game.start([{"id": "aa", "name": "A", "tribe": "ironpeak"}, {"id": "bb", "name": "B", "tribe": "tidekin"}],
-                       rng=random.Random(5))
-        self.assertTrue(g.remove("aa", random.Random(1)))
-        self.assertTrue(g.players["aa"]["ai"])
-        self.assertTrue(g.players["aa"]["done"], "the AI finished their turn")
-        self.assertFalse(g.remove("aa"))
+    def test_exiles_come_back(self):
+        g = board([("ore", 0, 3, 0, 4), ("ore", 3, 7, 1, 4), ("ice", 3, 0, 1, 0), ("gas", 4, 9, None, 0)], round_no=5)
+        rep = play(g)
+        self.assertEqual(rep["exiles"], [[0, 3]])
+        self.assertEqual((g.worlds[3]["owner"], g.worlds[3]["ships"]), (0, 2))
+
+    def test_the_dimmest_house_is_helped(self):
+        g = board([("ore", 3, 3, 0, 4), ("ore", 3, 7, 1, 4)])
+        g.houses[0]["radiance"] = 5
+        g.houses[1]["stock"] = {"ore": 4, "ice": 2, "gas": 3}
+        self.assertEqual(play(g)["gift"], [1, "ice", 2])
+        self.assertEqual(g.houses[1]["stock"]["ice"], 4)
+        g.resolve()
+        g.houses[1]["radiance"] = 5
+        self.assertIsNone(play(g)["gift"], "nobody is alone in last place")
 
 
-class Fuzz(unittest.TestCase):
-    """Whole games played by AI tribes, checking the rules hold every step."""
-
-    def check(self, g):
-        tiles = [u["tile"] for u in g.units.values()]
-        self.assertEqual(len(tiles), len(set(tiles)))
-        for uid, u in g.units.items():
-            self.assertEqual(g.at[u["tile"]], uid)
-            self.assertGreater(u["hp"], 0)
-            self.assertLessEqual(u["hp"], u["mhp"])
-            naval = "naval" in UNITS[u["type"]]["ab"]
-            land = g.terrain[u["tile"]] in LAND
-            if naval:
-                self.assertTrue(not land or u["tile"] in g.city_at)
-            elif u["owner"] != WILD:
-                self.assertEqual(u["emb"], not land)
-        for p in g.players.values():
-            self.assertGreaterEqual(p["gold"], 0)
-            if not p["alive"]:
-                self.assertFalse(g.my_cities(p["id"]))
-        for t, cid in g.terr.items():
-            self.assertIn(cid, g.cities)
-        for c in g.cities.values():
-            self.assertEqual(g.city_at[c["tile"]], c["id"])
-            if c["owner"]:
-                self.assertTrue(g.players[c["owner"]]["alive"])
-
-    def run_game(self, seed, n, **kw):
-        rng = random.Random(seed)
-        tribes = list(TRIBE_IDS)
-        rng.shuffle(tribes)
-        ents = [{"id": f"p{i}", "name": f"P{i}", "tribe": tribes[i], "ai": True, "level": i % 3,
-                 "team": 1 + i % 2 if kw.get("teams") else None} for i in range(n)]
-        g = Game.start(ents, rng=rng, **kw)
-        for _ in range(400):
-            if g.phase != "play" or g.round_no > 45:
-                break
-            g.maybe_advance(rng)
-            self.check(g)
-            for pid in g.order:
-                json.dumps(g.view(pid))
+class TheEnd(unittest.TestCase):
+    def final(self, mandates=("admiral", "hermit"), ambitions=("magnate", "warlord")):
+        g = board([("ore", 3, 0, 0, 4), ("ore", 3, 6, 1, 4), ("gas", 4, 0, 1, 0)], round_no=12, mandates=list(mandates), burned=2)
+        for h, a in zip(g.houses, ambitions):
+            h["ambition"] = a
         return g
 
-    def test_ai_games(self):
-        configs = [
-            dict(n=2, size=1, map_type=0),
-            dict(n=3, size=2, map_type=2, peace_start=False),
-            dict(n=4, size=0, map_type=1, victory=1),
-            dict(n=4, size=3, map_type=3, teams=2, peace_start=False),
-            dict(n=5, size=0, map_type=0, victory=2, rounds=20),
-        ]
-        for seed, cfg in enumerate(configs):
-            n = cfg.pop("n")
-            with self.subTest(seed=seed, **cfg):
-                g = self.run_game(seed, n, **cfg)
-                self.assertGreater(g.round_no, 1)
+    def test_goals_are_paid_once_at_the_end(self):
+        g = self.final()
+        g.houses[0]["stock"]["ore"] = 20
+        play(g)
+        self.assertEqual([h["radiance"] for h in g.houses], [0, 0])
+        g.resolve()
+        self.assertEqual(g.phase, "over")
+        # tied on ships: 4 each. Outermost world: seat 1. Most resources: seat 0's secret ambition.
+        self.assertEqual(g.houses[0]["bonus"], [["admiral", 4, False], ["magnate", AMBITION_POINTS, True]])
+        self.assertEqual(g.houses[1]["bonus"], [["admiral", 4, False], ["hermit", MANDATE_POINTS, False]])
+        self.assertEqual((g.winners, g.winner), ([1], "p1"))
+        self.assertEqual(g.placings(), ["p1", "p0"])
 
-    def test_every_tech_and_perk_is_reachable(self):
-        for tech, t in TECHS.items():
-            self.assertTrue(t["req"] is None or t["req"] in TECHS)
-        for level, opts in PERKS.items():
-            for k in opts:
-                self.assertIn(k, ai.PERKS[level])
+    def test_nobody_wins_a_mandate_with_nothing(self):
+        g = self.final(mandates=("warlord", "clockwright"))
+        self.assertEqual((g.leaders("warlord"), g.leaders("clockwright")), ([], []))
+
+    def test_every_mandate_can_be_scored(self):
+        g = deal(3, 4)
+        for key in MANDATES:
+            self.assertEqual(len(g.mandate_scores(key)), 3)
+
+    def test_ties_go_to_worlds_then_ships_then_shared(self):
+        g = self.final(mandates=("warlord", "clockwright"), ambitions=("warlord", "clockwright"))
+        play(g)
+        g.resolve()
+        self.assertEqual(g.winners, [1], "one more world")
+        g = board([("ore", 3, 0, 0, 4), ("ore", 3, 6, 1, 4)], round_no=12, mandates=["warlord", "clockwright"], burned=2)
+        for h in g.houses:
+            h["ambition"] = "ashen"
+        play(g)
+        g.resolve()
+        self.assertEqual(g.winners, [0, 1])
+
+
+class Trading(unittest.TestCase):
+    def setUp(self):
+        self.g = board([("ore", 3, 0, 0, 3), ("ore", 3, 4, 1, 3), ("ice", 3, 8, 2, 3)], houses=("vael", "orsa", "cinder"), stock=3)
+
+    def stock(self, s):
+        return self.g.houses[s]["stock"]
+
+    def test_offer_and_answer(self):
+        i = self.g.offer("p0", 1, {"ore": 2}, {"ice": 1})
+        with self.assertRaises(SovError):
+            self.g.answer("p2", i, True)
+        self.g.answer("p1", i, True)
+        self.assertEqual((self.stock(0), self.stock(1)), ({"ore": 1, "ice": 4, "gas": 3}, {"ore": 5, "ice": 2, "gas": 3}))
+        self.assertEqual(self.g.offers, [])
+        with self.assertRaises(SovError):
+            self.g.answer("p1", i, True)
+
+    def test_open_offer_goes_to_the_first_taker(self):
+        i = self.g.offer("p0", None, {"ore": 1}, {"gas": 1})
+        self.g.answer("p1", i, False)
+        self.assertEqual(len(self.g.offers), 1, "one House passing doesn't end it")
+        self.g.answer("p2", i, True)
+        self.assertEqual(self.stock(2)["ore"], 4)
+
+    def test_withdraw_and_decline(self):
+        i = self.g.offer("p0", 1, {"ore": 1}, {"gas": 1})
+        self.g.answer("p0", i, False)
+        i = self.g.offer("p0", 1, {"ore": 1}, {"gas": 1})
+        self.g.answer("p1", i, False)
+        self.assertEqual(self.g.offers, [])
+
+    def test_you_cannot_trade_what_your_plan_needs(self):
+        self.g.lock("p0", [forge([0, 3])])
+        with self.assertRaises(SovError):
+            self.g.offer("p0", 1, {"ore": 1}, {"gas": 1})
+        with self.assertRaises(SovError):
+            self.g.bank("p0", "ore", "gas")
+        self.g.offer("p0", 1, {"ice": 1}, {"gas": 1})
+        self.g.unlock("p0")
+        self.g.bank("p0", "ice", "gas")
+        self.assertEqual(self.g.offers, [], "an offer you can no longer keep disappears")
+
+    def test_bank_rates(self):
+        self.g.bank("p0", "ore", "gas")
+        self.assertEqual(self.stock(0), {"ore": 0, "ice": 3, "gas": 4})
+        self.g.bank("p1", "ore", "gas")
+        self.assertEqual(self.stock(1), {"ore": 1, "ice": 3, "gas": 4})
+        for bad in (("ore", "gas"), ("gas", "gas"), ("gold", "gas"), (None, None)):
+            with self.assertRaises(SovError):
+                self.g.bank("p0", *bad)
+
+    def test_bad_offers(self):
+        for to, give, get in [(0, {"ore": 1}, {"ice": 1}), (9, {"ore": 1}, {"ice": 1}), (True, {"ore": 1}, {"ice": 1}), ("1", {"ore": 1}, {"ice": 1}),
+                              (1, {"ore": 9}, {"ice": 1}), (1, {}, {"ice": 1}), (1, {"ore": 1}, {}), (1, {"ore": 1}, {"ore": 2}), (1, {"ore": -1}, {"ice": 1}),
+                              (1, {"ore": 1.5}, {"ice": 1}), (1, {"gold": 1}, {"ice": 1}), (1, None, None), (1, [["ore", 1]], {"ice": 1})]:
+            with self.subTest(to=to, give=give, get=get), self.assertRaises(SovError):
+                self.g.offer("p0", to, give, get)
+        for _ in range(3):
+            self.g.offer("p0", None, {"ore": 1}, {"ice": 1})
+        with self.assertRaises(SovError):
+            self.g.offer("p0", None, {"ore": 1}, {"ice": 1})
+
+    def test_offers_lapse_with_the_round_and_stay_private(self):
+        self.g.offer("p0", 1, {"ore": 1}, {"ice": 1})
+        self.assertEqual([len(self.g.view(p)["offers"]) for p in ("p0", "p1", "p2", None)], [1, 1, 0, 0])
+        play(self.g)
+        self.assertEqual(self.g.offers, [])
+
+    def test_ai_takes_a_good_deal_and_leaves_a_bad_one(self):
+        self.g.houses[1]["ai"] = True
+        self.g.offer("p0", 1, {"ore": 1}, {"ice": 3})
+        self.assertEqual(len(self.g.offers), 1)
+        self.g.offer("p0", 1, {"ore": 2}, {"ice": 1})
+        self.assertEqual(self.stock(0)["ice"], 4)
+
+
+class Secrets(unittest.TestCase):
+    def setUp(self):
+        self.g = deal(3, 5, houses=["nocturne", "vael", "korrin"])
+
+    def test_plans_and_ambitions_are_private(self):
+        me = self.g.held(0)[0]
+        self.g.lock("p0", [forge([me["id"], 1])])
+        for who in ("p1", None):
+            v = self.g.view(who)
+            self.assertNotIn("p0's plan", v)
+            self.assertIsNone(v.get("plan"))
+            self.assertNotIn('"ships"', json.dumps(v))
+            self.assertTrue(v["houses"][0]["locked"])
+            self.assertNotIn("ambition", v["houses"][0])
+        self.assertEqual(self.g.view("p0")["plan"], [forge([me["id"], 1])])
+        self.assertEqual(self.g.view("p0")["houses"][0]["ambition"], self.g.houses[0]["ambition"])
+        self.assertNotIn("ambition", self.g.view("p0")["houses"][1])
+
+    def test_nocturne_fleets_stay_veiled(self):
+        me = self.g.held(0)[0]
+        to = next(b for b in self.g.links_for(0)[me["id"]] if self.g.worlds[b]["owner"] is None)
+        rep = play(self.g, [forge([me["id"], 1]), sail([me["id"], to, 2])])
+        self.assertEqual(rep["moves"], [[0, me["id"], to, 2]])
+        for who in ("p1", None):
+            v = self.g.view(who)
+            self.assertEqual({w[6] for w in v["worlds"] if w[5] == 0}, {-1})
+            self.assertEqual(v["report"]["moves"], [[0, me["id"], to, -1]])
+            self.assertEqual(v["report"]["forge"], [[0, me["id"], -1]])
+            self.assertEqual(v["report"]["before"]["worlds"][me["id"]][1], -1)
+            self.assertEqual(v["report"]["plans"]["0"], [{"c": "forge"}, {"c": "sail"}])
+        mine = self.g.view("p0")
+        self.assertEqual(mine["report"]["moves"][0][3], 2)
+        self.g.mandates = ["admiral", "hermit"]
+        self.assertEqual(self.g.view("p1")["standing"]["admiral"][0], -1)
+
+    def test_everything_is_shown_at_the_end(self):
+        while self.g.phase != "over":
+            self.g.resolve(random.Random(2))
+        v = self.g.view(None)
+        self.assertTrue(all("ambition" in h for h in v["houses"]))
+        self.assertTrue(all(w[6] >= 0 for w in v["worlds"]))
+
+
+class People(unittest.TestCase):
+    def test_leaving_and_taking_over(self):
+        g = deal(3, 6)
+        g.lock("p1", [])
+        self.assertTrue(g.remove("p1"))
+        self.assertEqual((g.houses[1]["ai"], g.plans), (True, {}))
+        self.assertFalse(g.remove("p1"))
+        with self.assertRaises(SovError):
+            g.take_over(1, "p0", "P0")
+        with self.assertRaises(SovError):
+            g.take_over(2, "x", "X")
+        for bad in (None, True, 7, -1, "1"):
+            with self.assertRaises(SovError):
+                g.take_over(bad, "x", "X")
+        g.take_over(1, "x", "X")
+        self.assertEqual((g.seat_of("x"), g.houses[1]["name"], g.houses[1]["left"]), (1, "X", False))
+
+    def test_only_players_plan_and_only_while_planning(self):
+        g = deal(2, 6)
+        with self.assertRaises(SovError):
+            g.lock("stranger", [])
+        g.resolve(random.Random(0))
+        with self.assertRaises(SovError):
+            g.lock("p0", [])
+
+    def test_all_in_waits_for_people_only(self):
+        g = deal(3, 6, ai_seats=(2,))
+        self.assertFalse(g.all_in({"p0", "p1"}))
+        g.lock("p0", [])
+        self.assertTrue(g.all_in({"p0"}), "someone who is away doesn't hold the table up")
+        self.assertFalse(g.all_in({"p0", "p1"}))
+        g.lock("p1", [])
+        g.resolve(random.Random(0))
+        self.assertFalse(g.all_in({"p0", "p1"}))
+        g.ack("p0")
+        g.ack("p1")
+        self.assertTrue(g.all_in({"p0", "p1"}))
+
+    def test_a_missed_round_still_harvests(self):
+        g = deal(2, 6)
+        g.resolve(random.Random(0))
+        self.assertEqual({r[0] for r in g.report["harvest"]}, {0, 1})
+        self.assertEqual(g.report["moves"], [])
+
+
+class Computers(unittest.TestCase):
+    def test_plans_are_always_legal_and_never_peek(self):
+        for seed in range(4):
+            g = deal(4, seed, houses=["nocturne", "vael", "orsa", "thessal"], ai_seats=range(4), level=seed % 3)
+            rng = random.Random(seed)
+            while g.phase != "over":
+                if g.phase == "plan":
+                    for s in range(1, 4):  # the same table with other Nocturne fleets and secrets must give the same plan
+                        twin = Game.from_dict(json.loads(json.dumps(g.to_dict())))
+                        for w in twin.worlds:
+                            if w["owner"] == 0:
+                                w["ships"] += 7
+                        for h in twin.houses:
+                            if h["seat"] != s:
+                                h["ambition"] = "ashen"
+                        twin.plans = {"0": [harvest(g.held(0)[0]["id"])]}
+                        one, two = ai.plan(g, s, random.Random(9)), ai.plan(twin, s, random.Random(9))
+                        self.assertEqual(one, two)
+                        g.check_plan(s, one)
+                    while g.thinkers():
+                        g.think(rng)
+                g.resolve(rng)
+
+
+class WholeGames(unittest.TestCase):
+    def test_random_games_keep_every_invariant(self):
+        for seed in range(18):
+            rng = random.Random(seed)
+            g = deal(2 + seed % 5, seed, (8, 12, 16)[seed % 3], ai_seats=range(1, 6), level=0)
+            while g.phase != "over":
+                if g.phase == "plan":
+                    if rng.random() < 0.5:
+                        g.lock("p0", ai.plan(g, 0, rng))
+                    if rng.random() < 0.3:
+                        g = Game.from_dict(json.loads(json.dumps(g.to_dict())))  # a restart at any point changes nothing
+                before = [h["radiance"] for h in g.houses]
+                g.resolve(rng)
+                self.check(g, before)
+            self.assertTrue(g.winners)
+            self.assertEqual(len(g.history), g.rounds)
+
+    def check(self, g, before):
+        for h, was in zip(g.houses, before):
+            self.assertGreaterEqual(h["radiance"], was)
+            self.assertTrue(all(0 <= v <= STOCK_CAP for v in h["stock"].values()), h["stock"])
+            self.assertTrue(all(1 <= v <= MAX_CHARGE for v in h["charge"].values()))
+            if g.phase != "over":
+                self.assertTrue(g.held(h["seat"]), "nobody is ever knocked out")
+        for w in g.worlds:
+            self.assertGreaterEqual(w["ships"], 0)
+            self.assertIsInstance(w["ships"], int)
+            if w["owner"] is None or w["orbit"] < g.burned:
+                self.assertEqual((w["owner"], w["ships"]), (None, 0))
+        self.assertTrue(all(type(t) is int for t in g.turned) and len(g.turned) == ORBITS)
+        for h in g.houses:
+            text = json.dumps(g.view(h["pid"]))
+            self.assertLess(len(text), 16_000, "views stay small")
+        self.assertEqual(set(COMMANDS), set(g.houses[0]["charge"]))
 
 
 if __name__ == "__main__":

@@ -156,7 +156,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await c.send(t="join", room="ZZZZ", name="x")
         await c.send(t="act", action="call")
         await c.send(t="create", name="", settings={})
-        await c.send(t="create", name="A", settings={"small_blind": 50, "big_blind": 10})
+        await c.send(t="create", name="A", settings={"small_blind": -50})
         await c.wait(lambda cc: len(cc.errors()) >= 5)
         codes = [e.get("code") for e in c.errors()]
         self.assertIn("no_room", codes)
@@ -666,14 +666,14 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
 
 
-    async def test_sovereign_over_the_wire_keeps_the_fog(self):
+    async def test_sovereign_over_the_wire_keeps_plans_secret(self):
         host = await self.client()
-        await host.send(t="create", game="sovereign", name="Host", settings={"ai": 2, "turn_seconds": 0, "map_size": 3})
+        await host.send(t="create", game="sovereign", name="Host", settings={"ai": 1, "turn_seconds": 0, "rounds": 8})
         await host.wait(lambda c: c.joined and c.state)
         guest = await self.client()
         await guest.send(t="join", room=host.joined["room"], name="Guest")
         await guest.wait(lambda c: c.joined and c.state)
-        await guest.send(t="tribe", tribe="tidekin")
+        await guest.send(t="house", house="nocturne")
         await guest.send(t="rules")
         await guest.wait(lambda c: any(m["t"] == "event" and m.get("type") == "rules" for m in c.msgs))
         self.assertFalse(any(m["t"] == "event" and m.get("type") == "rules" for m in host.msgs))
@@ -681,22 +681,21 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await host.wait(lambda c: c.state["match"] and c.state.get("legal"))
         await guest.wait(lambda c: c.state["match"] and c.state.get("legal"))
         gm = guest.state["match"]
-        self.assertEqual(gm["players"][gm["me"]]["tribe"], "tidekin")
-        hm = host.state["match"]
-        my_seat = hm["me"]
-        seen = {i for i, ch in enumerate(hm["vis"]) if ch == "1"}
-        for u in hm["units"]:
-            self.assertIn(u["t"], seen)
-            if u["o"] != my_seat:
-                self.assertNotIn("mp", u)
-        self.assertNotIn("gold", gm["players"][my_seat])
-        # move a unit and end both turns: the next round comes round
-        uid, opts = next((k, o) for k, o in hm["mine"]["can"].items() if "mv" in o)
-        await host.send(t="move", unit=uid, to=opts["mv"][0], round=hm["round"])
-        await host.wait(lambda c: any(u["id"] == uid and u["t"] == opts["mv"][0] for u in c.state["match"]["units"]))
-        await host.send(t="endturn", round=hm["round"])
-        await guest.send(t="endturn", round=gm["round"])
-        await host.wait(lambda c: c.state["match"]["round_no"] == 2, timeout=5)
+        me = gm["me"]
+        self.assertEqual(gm["houses"][me]["house"], "nocturne")
+        home = next(w[0] for w in gm["worlds"] if w[5] == me)
+        self.assertEqual({w[6] for w in host.state["match"]["worlds"] if w[5] == me}, {-1})
+        # the guest locks in: the host learns that much and nothing more
+        await guest.send(t="lock", plan=[{"c": "harvest", "worlds": [home]}, {"c": "raise", "builds": [[home, "bastion"]]}], round=gm["round"])
+        await host.wait(lambda c: c.state["match"]["houses"][me]["locked"])
+        self.assertNotIn("bastion", json.dumps(host.state["match"]))
+        await host.send(t="lock", plan=[], round=gm["round"])
+        for c in (host, guest):
+            await c.wait(lambda c: c.state["match"]["phase"] == "reveal", timeout=6)
+            self.assertEqual(c.state["match"]["report"]["raise"][0], [me, home, "bastion"])
+        for c in (host, guest):
+            await c.send(t="seen", round=c.state["match"]["round"])
+        await host.wait(lambda c: c.state["match"]["phase"] == "plan" and c.state["match"]["round_no"] == 2, timeout=5)
         self.assertTrue(all(not c.errors() for c in (host, guest)), [c.errors() for c in (host, guest)])
 
 

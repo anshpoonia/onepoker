@@ -19,25 +19,15 @@ export const meta = {
   fields: [
     { key: 'starting_stack', label: 'Starting chips', short: 'Buy-in / rebuy', type: 'number', min: 1, def: 1000 },
     { key: 'turn_seconds', label: 'Turn timer', type: 'select', def: 30, options: [[15, '15 sec'], [30, '30 sec'], [45, '45 sec'], [60, '60 sec'], [120, '2 min'], [0, 'No limit']] },
-    { key: 'small_blind', label: 'Small blind', type: 'number', min: 1, def: 5 },
-    { key: 'big_blind', label: 'Big blind', type: 'number', min: 1, def: 10 },
+    { key: 'small_blind', label: 'Small blind (big blind is double)', short: 'Small blind (BB = 2×)', type: 'number', min: 1, def: 5 },
     { key: 'ante', label: 'Ante', type: 'number', min: 0, def: 0, more: true },
     { key: 'blind_up_minutes', label: 'Blinds double every', short: 'Blinds double', type: 'select', def: 0, more: true, options: [[0, 'Never'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min'], [45, '45 min']] },
     { key: 'allow_rebuy', label: 'Allow rebuys — busted players can buy back in for the starting stack', short: 'Allow rebuys', type: 'check', def: false, more: true },
     { key: 'auto_deal', label: 'Deal the next hand automatically (otherwise the table waits until everyone taps Ready)', short: 'Auto-deal next hand', type: 'check', def: false, more: true },
   ],
   validate(s) {
-    if (!(s.starting_stack > 0 && s.small_blind > 0 && s.big_blind > 0)) return 'Chips and blinds must be positive whole numbers';
-    if (s.big_blind < s.small_blind) return "The big blind can't be smaller than the small blind";
+    if (!(s.starting_stack > 0 && s.small_blind > 0 && Number.isInteger(s.small_blind))) return 'Chips and blinds must be positive whole numbers';
     return null;
-  },
-  // Keep the big blind at 2× the small blind until someone edits it by hand.
-  bindForm(form) {
-    let touched = false;
-    form.elements.big_blind?.addEventListener('input', () => { touched = true; });
-    form.elements.small_blind?.addEventListener('input', () => {
-      if (!touched) form.elements.big_blind.value = Math.max(1, Number(form.elements.small_blind.value) * 2 || 0);
-    });
   },
 };
 
@@ -63,6 +53,7 @@ const DOCK_HTML = `
   <div class="dock-inner">
     <div class="dock-status" id="dock-status"></div>
     <div class="raise-panel hidden" id="raise-panel">
+      <div class="raise-hint" id="raise-hint"></div>
       <div class="presets" id="presets"></div>
       <div class="raise-row">
         <input type="range" id="raise-slider" aria-label="Raise amount">
@@ -103,7 +94,8 @@ export function mount(c) {
     const v = Number(e.target.value);
     if (P.st?.legal?.raise && v >= P.st.legal.raise.min && v <= P.st.legal.raise.max) setRaise(v, true);
   });
-  $('#raise-input').addEventListener('change', (e) => setRaise(e.target.value, true));
+  // Once the typing is done, snap the box to the amount that will really be sent (never below the minimum).
+  $('#raise-input').addEventListener('change', (e) => { setRaise(e.target.value, true); e.target.value = P.raiseTo; });
   $('#pill-fair').addEventListener('click', () => {
     const h = P.st?.hand;
     if (h) ctx.toast(`Shuffle commitment for hand #${h.number}: ${h.commitment.slice(0, 20)}…`);
@@ -327,7 +319,7 @@ function renderTable(st) {
       tagCls = 'win';
     } else if (x && x.last_action) {
       tagText = ACTION_LABEL[x.last_action] || x.last_action;
-      tagCls = x.last_action.toLowerCase();
+      tagCls = x.last_action === 'SB' || x.last_action === 'BB' ? 'blind' : x.last_action.toLowerCase();
     } else if (!x) {
       if (p.leaving) tagText = 'Leaving';
       else if (p.busted) tagText = 'Out';
@@ -375,7 +367,7 @@ function renderBets(st, ordered, hp, complete) {
     el.style.left = `${pos.x}%`;
     el.style.top = `${pos.y}%`;
     el.classList.toggle('won', complete);
-    const bb = st.room.settings.big_blind;
+    const bb = st.hand?.bb || st.room.settings.small_blind * 2;
     const color = complete ? '#f4c45a' : amount >= bb * 10 ? '#2c2c2c' : amount >= bb * 3 ? '#2f6fd6' : '#d6453d';
     setHTML(el, `<span class="chip-ico" style="--c:${color}"></span>${complete ? '+' : ''}${fmt(amount)}`);
   });
@@ -577,7 +569,7 @@ function raiseBounds(st) {
   const l = st.legal;
   const h = st.hand;
   const x = h.players.find((q) => q.id === st.me);
-  return { min: l.raise.min, max: l.raise.max, pot: h.total_pot, toCall: l.to_call, current: h.current_bet, bb: h.bb, myBet: x?.bet || 0 };
+  return { min: l.raise.min, max: l.raise.max, pot: h.total_pot, toCall: l.to_call, current: h.current_bet, bb: h.bb, myBet: x?.bet || 0, lastRaise: h.min_raise };
 }
 
 function renderRaisePanel(st) {
@@ -591,6 +583,9 @@ function renderRaisePanel(st) {
     ['All-in', b.max],
   ].filter(([label, v]) => label === 'Min' || label === 'All-in' || (v > b.min && v < b.max));
   setHTML($('#presets'), presets.map(([label, v]) => `<button class="btn small" data-raise="${v}">${label}</button>`).join(''));
+  const word = st.legal.bet_or_raise === 'bet' ? 'bet' : 'raise to';
+  const why = st.legal.bet_or_raise === 'bet' ? 'the big blind' : `the last raise was ${fmt(b.lastRaise)}`;
+  setHTML($('#raise-hint'), `Minimum ${word} <b>${fmt(b.min)}</b>${b.min < b.max ? ` (${why})` : ''} · all-in ${fmt(b.max)}`);
   const slider = $('#raise-slider');
   const input = $('#raise-input');
   slider.min = b.min;
@@ -707,7 +702,7 @@ export function onKey(e) {
   const st = P.st;
   const l = st?.legal;
   if (e.target.id === 'raise-input') {
-    if (e.key === 'Enter') { e.preventDefault(); setRaise(e.target.value, true); sendAct('raise', P.raiseTo); }
+    if (e.key === 'Enter') { e.preventDefault(); setRaise(e.target.value, true); e.target.value = P.raiseTo; sendAct('raise', P.raiseTo); }
     if (e.key === 'Escape') { P.raiseOpen = false; e.target.blur(); renderDock(st); }
     return true;
   }

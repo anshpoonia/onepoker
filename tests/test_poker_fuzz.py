@@ -37,13 +37,21 @@ def check_payout(tc, h):
         tc.assertLessEqual(p.won, cap, "nobody can win more than they could cover")
     if h.showdown:
         tc.assertEqual(len(h.board), 5)
-        scores = {p.id: p.best5 and tuple(p.best5) for p in h.live_players}
-        tc.assertTrue(all(scores.values()))
         from games.poker.evaluator import evaluate
-        best = max(evaluate(p.hole + h.board).score for p in h.live_players)
+        scores = {p.id: evaluate(p.hole + h.board).score for p in h.live_players}
+        best = max(scores.values())
+        tabled = any(p.all_in for p in h.live_players)
         for p in h.live_players:
-            if evaluate(p.hole + h.board).score == best:
+            if scores[p.id] == best:
                 tc.assertGreater(p.won, 0, "the best hand always wins part of the main pot")
+            if p.won:
+                tc.assertTrue(p.shown and p.best5, "a hand has to be shown to win")
+            if tabled:
+                tc.assertTrue(p.shown, "with someone all-in, every hand is tabled")
+            if not p.shown:
+                tc.assertFalse(p.best5)
+                tc.assertIsNone(p.hand_name)
+                tc.assertLess(scores[p.id], best, "only a beaten hand is mucked")
         reveal = h.fairness_reveal()
         tc.assertTrue(fairness.verify(reveal["root"], reveal["hashes"], reveal["revealed"]))
 

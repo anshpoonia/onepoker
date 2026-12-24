@@ -55,13 +55,24 @@ class RoomBasics(unittest.TestCase):
 
     def test_settings_validation(self):
         with self.assertRaises(GameError):
-            clean_settings({"small_blind": 20, "big_blind": 10}, DEFAULT_SETTINGS)
+            clean_settings({"small_blind": 0}, DEFAULT_SETTINGS)
         with self.assertRaises(GameError):
             clean_settings({"starting_stack": -5}, DEFAULT_SETTINGS)
         with self.assertRaises(GameError):
             clean_settings({"turn_seconds": 2}, DEFAULT_SETTINGS)
         s = clean_settings({"starting_stack": "5000", "small_blind": 25.0, "big_blind": 50}, DEFAULT_SETTINGS)
         self.assertEqual((s["starting_stack"], s["small_blind"], s["big_blind"]), (5000, 25, 50))
+
+    def test_big_blind_is_always_double_the_small_blind(self):
+        s = clean_settings({"small_blind": 25, "big_blind": 30}, DEFAULT_SETTINGS)
+        self.assertEqual(s["big_blind"], 50, "whatever is sent, the big blind is 2× the small blind")
+        s = clean_settings({"small_blind": 40, "big_blind": "nonsense"}, DEFAULT_SETTINGS)
+        self.assertEqual(s["big_blind"], 80)
+        r, _, ps = make_room(3)
+        r.settings["big_blind"] = 7  # an older saved table with an odd big blind
+        r.start(ps[0].id)
+        self.assertEqual(r.hand.bb, r.hand.sb * 2)
+        self.assertEqual(r.settings["big_blind"], r.settings["small_blind"] * 2)
 
     def test_needs_two_players(self):
         r, _, ps = make_room(1)
