@@ -3,9 +3,10 @@
 // and anything can be auctioned (open or blind) or traded share by share.
 import { $, esc, hue, initials, setHTML, dieHTML } from '../util.js';
 import { sfx } from '../sound.js';
+import { open3D } from '../stage.js';
 import { matchHostButtons, plural } from '../match.js';
 
-const COLORS = ['#ff6b6b', '#4dabf7', '#51cf66', '#fcc419', '#cc5de8', '#ff922b', '#20c997', '#f06595'];
+const COLORS = ['#cf7068', '#7ba3c4', '#8ab07f', '#dcb65f', '#a78abf', '#d3925d', '#69aba2', '#cb8aa0'];
 const ICON = { go: '💵', card: '❔', metro: '🚉', utility: '⚡', exchange: '📈', audit: '🔍', market: '🛍️', tax: '🧾', busted: '🚨' };
 const UTIL_ICON = { 'Power Grid': '⚡', 'Jal Board': '🚰' };
 const CARD_ICON = { headline: '📰', fortune: '🔮' };
@@ -66,11 +67,13 @@ export function mount(c) {
   c.root.innerHTML = ROOT_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
+  D.fx = open3D($('#ty-boardbox'), 'mirror', { above: true, watch: true, dice: '.ty-dice .die', tokens: '.ty-cell .tok', track: '#ty-c', laps: 40 });
   $('#ty-overlay').addEventListener('input', onOverlayInput);
   $('#ty-overlay').addEventListener('click', (e) => { if (e.target.id === 'ty-overlay') closeOverlay(); });
 }
 
 export function unmount() {
+  D?.fx.close();
   D = null;
   ctx = null;
 }
@@ -94,7 +97,7 @@ function nm(pid) {
 }
 function colorOf(pid) {
   const m = D.st?.match;
-  if (pid === 'bank') return '#56606e';
+  if (pid === 'bank') return '#7a7069';
   const i = m ? m.order.indexOf(pid) : D.st.players.findIndex((p) => p.id === pid);
   return COLORS[(i < 0 ? 0 : i) % COLORS.length];
 }
@@ -234,7 +237,7 @@ function cellHTML(st, i) {
   const icon = s.k === 'utility' ? (UTIL_ICON[s.n] || '⚡') : s.k === 'card' ? CARD_ICON[s.d] : ICON[s.k] || '';
   const sub = pr ? shareBar(pr) : s.p ? `<span class="cp">${$m(s.p)}</span>` : '';
   const lvl = pr && pr.level ? `<span class="lvl">${pr.level === 5 ? '🏙️' : '🏠'.repeat(pr.level)}</span>` : '';
-  const toks = m.players.filter((p) => p.pos === i && !p.bankrupt).map((p) => `<span class="tok${p.id === m.turn ? ' on' : ''}${p.audit && i === board().audit ? ' held' : ''}" style="--c:${colorOf(p.id)}" title="${esc(nm(p.id))}">${esc(initials(nm(p.id))[0])}</span>`).join('');
+  const toks = m.players.filter((p) => p.pos === i && !p.bankrupt).map((p) => `<span class="tok${p.id === m.turn ? ' on' : ''}${p.audit && i === board().audit ? ' held' : ''}" data-fx="tok:${esc(p.id)}" data-i="${i}" style="--c:${colorOf(p.id)}" title="${esc(nm(p.id))}">${esc(initials(nm(p.id))[0])}</span>`).join('');
   const band = gcol ? `<div class="band" style="--gc:${gcol}"></div>` : '';
   const chair = s.g != null && m.chairs[String(s.g)] ? '<span class="crown" title="This state has a Chair">♛</span>' : '';
   return `${band}<div class="cin">${icon ? `<span class="ci">${icon}</span>` : ''}<span class="cn" style="--len:${nameLen(s.n)}">${esc(s.n)}</span>${chair}${lvl}${sub}</div><div class="toks">${toks}</div>`;
@@ -265,7 +268,7 @@ function renderCenter(st) {
   const el = $('#ty-center');
   let html = '';
   if (!m) {
-    html = `<div class="ty-logo">TYCOON <span>INDIA</span></div>${ctx.lobbyBox(st)}
+    html = `<div class="ty-logo">Tycoon <span>India</span></div>${ctx.lobbyBox(st)}
       <ul class="ty-how">
         <li><b>Every property is 10 shares.</b> Rent is paid out to everyone who holds them.</li>
         <li><b>Own over half a state's shares</b> and you're its Chair — only the Chair builds.</li>
@@ -273,7 +276,7 @@ function renderCenter(st) {
       </ul>`;
   } else {
     const turnName = nm(m.turn);
-    const dice = `<div class="ty-dice${D.dice && Date.now() - D.dice < 700 ? ' rolling' : ''}">${dieHTML(m.dice[0])}${dieHTML(m.dice[1])}</div>`;
+    const dice = `<div class="ty-dice${D.dice && Date.now() - D.dice < 700 ? ' rolling' : ''}">${m.dice.map((d, i) => dieHTML(d).replace('<span ', `<span data-fx="die${i}:${m.dice_n}" `)).join('')}</div>`;
     let body = '';
     if (m.auction) body = auctionHTML(st);
     else if (m.phase === 'over') {
@@ -294,7 +297,7 @@ function renderCenter(st) {
       }
     }
     const turnLine = m.phase === 'over' || m.auction ? '' : `<div class="ty-turn"><span class="tok" style="--c:${colorOf(m.turn)}"></span><span>${m.turn === st.me ? '<b>Your turn</b>' : `<b>${esc(turnName)}</b>'s turn`}${m.again ? ' · rolled doubles' : ''}</span><span class="timer-text" id="ty-timer"></span></div>`;
-    html = `<div class="ty-logo">TYCOON <span>INDIA</span></div>${turnLine}${dice}<div class="ty-feed">${body}</div>`;
+    html = `<div class="ty-logo">Tycoon <span>India</span></div>${turnLine}${dice}<div class="ty-feed">${body}</div>`;
   }
   setHTML(el, html);
   ctx.tick();
@@ -317,7 +320,7 @@ function auctionHTML(st) {
   }
   return `<div class="ty-auction m-${a.mode}">
     <div class="ak">${a.mode === 'open' ? '🔨 Open auction' : '🔒 Blind auction'} · ${esc(by)}</div>
-    <div class="aw" style="--gc:${s.g != null ? board().groups[s.g].color : '#56606e'}">${esc(what)}</div>
+    <div class="aw" style="--gc:${s.g != null ? board().groups[s.g].color : '#7a7069'}">${esc(what)}</div>
     <div class="ty-sub">Face value ${$m(worth)}${prop(a.prop) ? ` · ${shareBar(prop(a.prop))}` : ''}</div>
     ${state}<div class="ty-clock" id="ty-aclock"></div></div>`;
 }
@@ -371,7 +374,7 @@ function renderPane(st) {
 function propLine(st, i, extra = '') {
   const s = space(i);
   const pr = prop(i);
-  const gcol = s.g != null ? board().groups[s.g].color : '#56606e';
+  const gcol = s.g != null ? board().groups[s.g].color : '#7a7069';
   const chair = s.g != null ? st.match.chairs[String(s.g)] : null;
   return `<div class="ty-line" data-g="cell" data-i="${i}">
     <span class="sw" style="--gc:${gcol}"></span>
@@ -549,7 +552,7 @@ function propDetailHTML(st, i) {
   const s = space(i);
   const pr = prop(i);
   const B = board();
-  const gcol = s.g != null ? B.groups[s.g].color : '#56606e';
+  const gcol = s.g != null ? B.groups[s.g].color : '#7a7069';
   const head = `<div class="ty-sh" style="--gc:${gcol}"><div><div class="k">${s.g != null ? esc(B.groups[s.g].name) : { metro: 'Railway station', utility: 'Utility' }[s.k] || ''}</div><div class="n">${esc(s.n)}</div></div><button class="icon-btn" data-g="close">✕</button></div>`;
   if (!s.p) {
     const what = {
@@ -629,7 +632,7 @@ function sideEditor(st, who, side, key) {
   const rows = holdings.map((i) => {
     const s = space(i);
     const n = side.shares[String(i)] || 0;
-    return `<div class="ty-tl${n ? ' on' : ''}"><span class="sw" style="--gc:${s.g != null ? board().groups[s.g].color : '#56606e'}"></span><span class="ln">${esc(s.n)}</span>
+    return `<div class="ty-tl${n ? ' on' : ''}"><span class="sw" style="--gc:${s.g != null ? board().groups[s.g].color : '#7a7069'}"></span><span class="ln">${esc(s.n)}</span>
       <button class="btn small ghost" data-g="tk" data-side="${key}" data-i="${i}" data-d="-1" ${n ? '' : 'disabled'}>−</button><b>${n}</b><span class="zero">/${held(who, i)}</span>
       <button class="btn small ghost" data-g="tk" data-side="${key}" data-i="${i}" data-d="1" ${n < held(who, i) ? '' : 'disabled'}>+</button>
       <button class="btn small ghost" data-g="tk" data-side="${key}" data-i="${i}" data-d="all" ${n < held(who, i) ? '' : 'disabled'}>all</button></div>`;

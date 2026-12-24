@@ -1,7 +1,6 @@
 /* =====================================================================
    Sovereign: the sky fills the table; everything else floats over it.
    ===================================================================== */
-.gc-icon.gc-sovereign { background: radial-gradient(circle at 50% 42%, #ffb65c 0 16%, #6d2c1c 38%, #160c22 78%); }
 
 .sv {
   --s0: #ff5d5d; --s1: #4da3ff; --s2: #4fe0a0; --s3: #ffc94d; --s4: #b98cff; --s5: #ff8fd0;
@@ -68,7 +67,8 @@
 .sv-goal span { display: flex; flex-wrap: wrap; gap: 9px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sv-goal span i { display: inline-flex; gap: 3px; align-items: center; }
 .sv-goal.secret b { color: #ffd477; } .sv-goal.won small { color: #6fe6a8; }
-.sv-goallist .sv-goal { grid-template-columns: 1fr auto; }
+.sv-goallist .sv-goal { grid-template-columns: 1fr auto; column-gap: 6px; }
+.sv-goallist .sv-goal b { white-space: nowrap; } .sv-goallist .sv-goal span { gap: 3px 6px; }
 .sv-goallist .secret { grid-template-columns: 1fr; border-top: 1px solid var(--edge); }
 
 /* ------------------------------------------------------------ the timeline */
@@ -144,7 +144,7 @@ body[data-game=sovereign] .dock { padding: 8px 10px calc(10px + var(--safe-b)); 
 .sv-cmd { position: relative; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--edge); background: linear-gradient(180deg, #1c1d33, #131425); cursor: pointer; transition: transform .1s, border-color .15s; }
 .sv-cmd > .sv-i { grid-row: 1 / 3; font-size: 22px; color: #c5ccf0; }
 .sv-cmd b { font-size: 14px; } .sv-cmd small { font-size: 11.5px; color: var(--soft); white-space: nowrap; }
-.sv-cmd .sv-pips { position: absolute; right: 8px; top: 9px; }
+.sv-cmd .sv-pips { position: absolute; right: 7px; top: 5px; }
 .sv-cmd:hover:not(:disabled) { transform: translateY(-2px); border-color: rgba(200, 210, 255, .45); }
 .sv-cmd.open { border-color: #fff; } .sv-cmd.set { border-color: #ffd477; background: linear-gradient(180deg, #4a3a18, #241c0e); } .sv-cmd.set > .sv-i { color: #ffd477; }
 .sv-cmd:disabled { cursor: default; } .sv-cmd:disabled:not(.set) { opacity: .45; }

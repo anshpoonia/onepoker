@@ -4,6 +4,7 @@
 import { $, esc, hue, initials, setHTML } from '../util.js';
 import { seatPoint } from '../table.js';
 import { sfx, isMuted } from '../sound.js';
+import { open3D } from '../stage.js';
 import { verifyCommitment } from '../fair.js';
 import { matchHostButtons, plural } from '../match.js';
 
@@ -111,6 +112,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
+  D.fx = open3D($('#mf-wrap'), 'village');
   document.body.classList.toggle('mf-hide', !!c.storage.get('felt.mafia.hide', false));
   document.addEventListener('pointerdown', onPeekDown);
   document.addEventListener('pointerup', onPeekUp);
@@ -123,6 +125,7 @@ export function unmount() {
   document.removeEventListener('pointercancel', onPeekUp);
   document.body.classList.remove('mf-hide', 'mf-peek');
   delete document.body.dataset.mfTime;
+  D?.fx.close();
   for (const t of D?.bubbles.values() || []) clearTimeout(t);
   try { window.speechSynthesis?.cancel(); } catch {}
   D = null;
@@ -326,6 +329,7 @@ export function render(st) {
   D.st = st;
   renderPills(st);
   renderToks(st);
+  renderVillage(st);
   renderCenter(st);
   renderDock(st);
 }
@@ -346,6 +350,14 @@ function renderPills(st) {
 }
 
 // ----------------------------------------------------------------- the village
+// The scenery only knows what everybody knows: who is alive, and the time of day.
+function renderVillage(st) {
+  D.fx.sync({
+    time: timeOfDay(st),
+    people: [...D.toks.values()].map((el) => ({ x: parseFloat(el.style.left), y: parseFloat(el.style.top), alive: !el.classList.contains('dead') })),
+  });
+}
+
 function renderToks(st) {
   const m = live(st);
   const box = $('#mf-toks');

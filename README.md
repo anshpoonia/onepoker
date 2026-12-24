@@ -13,7 +13,8 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
   save files. **[How to play Sovereign →](docs/sovereign.md)**
 - **Texas Hold'em**: no-limit poker with play chips. Blinds (the big blind is always
   double the small blind) and heads-up rules, min-raise and short all-in rules, side
-  pots, split pots, showdown order with mucking, rebuys, rising blinds.
+  pots, split pots, showdown order with mucking, rebuys, rising blinds. A **Hands** tab
+  shows how hands rank and highlights the one you have now.
 - **Tycoon: India edition**: a property-trading game for 2–8 players with a
   stock-market twist. Buy cities from Margao to Mumbai. Every city is 10 shares, rent
   is paid out like a dividend, and a state's majority holder is its Chair (the only one
@@ -49,7 +50,11 @@ code and chat carry over.
 **Under the hood**
 
 - **Zero dependencies.** Nothing to install: a pure Python standard library server + vanilla JS client
-  (Sovereign's 3D view uses a copy of Three.js that ships in this repo).
+  (the 3D touches use a copy of Three.js that ships in this repo).
+- **Easy on the eyes, and on the server.** Three quiet palettes (burgundy, moss, taupe) and
+  light 3D tables, chips, dice and scenes, all drawn by each player's own browser, and only
+  when something moves. **Simple graphics** in the Players tab turns the 3D off, and devices
+  without WebGL get the flat version by themselves.
 - **Server-authoritative.** Cards and dice live on the server. Each browser only
   ever receives its *own* hole cards or dice, so nobody can peek with dev tools.
 - **Survives real life.** Refresh, lose signal, switch apps: you're put straight back
@@ -398,7 +403,9 @@ public/                the web client (no build step)
   js/games/            one module per game (sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
   js/games/sovereign/  its 3D sky (scene, shaders), 2D fallback, icons, and a mirror of the server's sky maths
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
-  js/vendor/three/     Three.js r180 (MIT licence, included), used only by Sovereign and loaded only when it's opened
+  js/look.js, stage.js the palettes and the "Simple graphics" switch; opens a 3D view over a game, or leaves it flat
+  js/three/            the 3D views: table pieces (mirror, kit), Mafia's village, Getaway's corridor, Inkling's pencil, home page
+  js/vendor/three/     Three.js r180 (MIT licence, included), loaded after the page is already usable
 tests/                 unit, fuzz, chaos and end-to-end tests
 docs/                  how-to-play guides to share with friends (Sovereign, Tycoon, Mafia, Getaway, Inkling)
 ```
@@ -418,7 +425,8 @@ docs/                  how-to-play guides to share with friends (Sovereign, Tyco
    standings (poker and blackjack do). Register it in `games/__init__.py`.
 2. **Client:** create `public/js/games/<id>.js` exporting `meta` (title, blurb,
    settings fields) plus `mount`, `render`, `onState` and the drawer hooks; list it in
-   `public/js/games/index.js`.
+   `public/js/games/index.js`. Its styles go in `public/<id>.css`, linked in `index.html`
+   like the others, so they only apply while that game is on screen.
 
 Rooms, codes, reconnects, chat, reactions, host handoff, persistence, rate limiting and
 game switching come for free.
@@ -429,7 +437,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-455 tests, including:
+463 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -460,6 +468,8 @@ python3 -m unittest discover -s tests -t .
   pauses at every kind of room. They assert the ledger always balances and a running
   game is never left with nobody on the clock. In Mafia, they also check that nobody is
   ever shown a living player's role or a private chat they shouldn't see.
+- **Client checks.** Every script parses, one game's styles can't affect another, every
+  palette is complete, and Poker's Hands tab agrees with the code that picks the winner.
 - **End-to-end tests.** They drive the real server over real sockets: no leaked cards
   or dice, stale and out-of-turn moves rejected, reconnects, game switching, and
   restart mid-round.

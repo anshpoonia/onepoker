@@ -2,6 +2,7 @@
 import { $, esc, hue, initials, setHTML, cardHTML, miniCard } from '../util.js';
 import { seatPoint, orderedPlayers, fitTable, setRing, POD_HTML } from '../table.js';
 import { sfx } from '../sound.js';
+import { open3D } from '../stage.js';
 import { verifyCommitment } from '../fair.js';
 import { matchHostButtons, idleDock, plural } from '../match.js';
 
@@ -37,7 +38,7 @@ const TABLE_HTML = `
     <div class="table bluff-table" id="table">
       <div class="rail"></div>
       <div class="felt">
-        <div class="felt-mark">BLUFF</div>
+        <div class="felt-mark">Bluff</div>
         <div class="center bz-center" id="bz-center"></div>
       </div>
       <div id="seats"></div>
@@ -74,6 +75,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, pile: '.pile-cards' });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
   $('#bz-pill-fair').addEventListener('click', () => {
     const m = D.st?.match;
@@ -93,6 +95,7 @@ export function mount(c) {
 
 export function unmount() {
   document.body.classList.remove('four-color');
+  D?.fx.close();
   D = null;
   ctx = null;
 }
@@ -351,10 +354,18 @@ function rankBadge(r, cls = '') {
   return `<span class="rank-card ${cls}">${LABEL(r)}</span>`;
 }
 
+// Which way the last cards came from (an angle), so the 3D pile can catch them.
+function pileSide() {
+  const st = D.st;
+  const last = st.match?.actions.filter((a) => a.act === 'play').pop();
+  const k = orderedPlayers(st).findIndex((p) => p.id === last?.pid);
+  return k < 0 ? -Math.PI / 2 : -Math.PI / 2 - (2 * Math.PI * k) / st.players.length;
+}
+
 function pileHTML(count) {
   const show = Math.min(count, 5);
   const backs = Array.from({ length: show }, (_, i) => `<div class="card back" style="transform:translate(${i * 2}px,${-i * 2}px) rotate(${(i % 2 ? 4 : -3) + i}deg)"></div>`).join('');
-  return `<div class="pile" title="${plural(count, 'card')} face down">${backs}<span class="pile-count">${count}</span></div>`;
+  return `<div class="pile" title="${plural(count, 'card')} face down"><div class="pile-cards" data-fx="pile" data-n="${count}" data-from="${pileSide().toFixed(2)}">${backs}</div><span class="pile-count">${count}</span></div>`;
 }
 
 function hintHTML(st) {

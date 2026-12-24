@@ -4,6 +4,7 @@
 // who hasn't guessed it. Guesses go through the normal chat.
 import { $, esc, hue, initials, setHTML } from '../util.js';
 import { sfx } from '../sound.js';
+import { open3D } from '../stage.js';
 import { matchHostButtons, plural } from '../match.js';
 
 const W = 1000;
@@ -94,6 +95,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
+  D.fx = open3D($('#ik-boardwrap'), 'pencil');
   const canvas = $('#ik-canvas');
   D.cx = canvas.getContext('2d', { willReadFrequently: true });
   clearCanvas();
@@ -112,6 +114,7 @@ export function unmount() {
   if (D) {
     clearInterval(D.sendTimer);
     cancelAnimationFrame(D.raf);
+    D.fx.close();
   }
   D = null;
   ctx = null;
@@ -228,6 +231,7 @@ function playback(instant = false) {
     return;
   }
   let budget = instant ? Infinity : Math.max(6, Math.ceil(backlog() / 7));
+  let tip = null; // where the ink got to, for the 3D pencil on everyone else's screen
   while (budget > 0 && D.prog.a < D.actions.length) {
     const a = D.actions[D.prog.a];
     if (a.t === 's') {
@@ -237,6 +241,7 @@ function playback(instant = false) {
         drawStroke(a, D.prog.p, to);
         budget -= to - D.prog.p;
         D.prog.p = to;
+        tip = { x: a.pts[to * 2 - 2] / W, y: a.pts[to * 2 - 1] / H, color: PALETTE[a.c] || '#000' };
       }
       if (D.prog.p < n) break;
       if (D.prog.a === D.actions.length - 1) break; // the stroke may still grow
@@ -247,6 +252,7 @@ function playback(instant = false) {
       D.prog = { a: D.prog.a + 1, p: 0 };
     }
   }
+  if (tip && !instant) D.fx.sync(tip);
 }
 
 function backlog() {
@@ -613,7 +619,8 @@ function renderOverlay(st) {
 
 function renderFeed(st) {
   const m = live(st);
-  const items = !m || m.phase === 'over' ? [] : st.log.filter((e) => e.kind === 'chat' || e.kind === 'win' || e.kind === 'close').slice(-5);
+  const from = st.log.map((e) => e.kind === 'system' && e.text.startsWith(`Game ${st.room.game_no} ·`)).lastIndexOf(true) + 1; // not the last game's news
+  const items = !m || m.phase === 'over' ? [] : st.log.slice(from).filter((e) => e.kind === 'chat' || e.kind === 'win' || e.kind === 'close').slice(-5);
   const html = items.map((e) => {
     if (e.kind === 'chat') return `<li class="${e.ch ? `ch-${esc(e.ch)}` : ''}"><b>${esc(e.name || '')}</b> ${esc(e.text)}</li>`;
     return `<li class="${esc(e.kind)}">${esc(e.text)}</li>`;

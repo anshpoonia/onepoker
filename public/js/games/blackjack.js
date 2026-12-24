@@ -2,13 +2,14 @@
 import { $, fmt, esc, hue, initials, setHTML, cardHTML, clamp } from '../util.js';
 import { fitTable, setRing, POD_HTML } from '../table.js';
 import { sfx } from '../sound.js';
+import { open3D } from '../stage.js';
 import { sha256hex } from '../fair.js';
 import { chipNums, departedChipRow, giveActions, submitGive, standingsTable } from '../chips.js';
 
 const RANKS = '23456789TJQKA';
 const pts = (c) => (c[0] === 'A' ? 1 : 'TJQK'.includes(c[0]) ? 10 : Number(c[0]));
 const upValue = (c) => (c[0] === 'A' ? 11 : pts(c));
-const CHIP_COLORS = ['#d6453d', '#2f6fd6', '#1f9d55', '#2c2c2c', '#7b3fc4', '#e0a526'];
+const CHIP_COLORS = ['var(--felt1)', '#56667c', '#5d6f63', '#3a3230', '#7d5a48', 'var(--gold2)'];
 
 export const meta = {
   id: 'blackjack',
@@ -52,8 +53,8 @@ const TABLE_HTML = `
             <path id="bj-arc1" d="M 40 40 Q 400 150 760 40"/>
             <path id="bj-arc2" d="M 90 82 Q 400 178 710 82"/>
           </defs>
-          <text class="arc-big"><textPath href="#bj-arc1" startOffset="50%" text-anchor="middle">BLACKJACK PAYS 3 TO 2</textPath></text>
-          <text class="arc-small"><textPath href="#bj-arc2" startOffset="50%" text-anchor="middle" id="bj-arc-rules">DEALER MUST STAND ON SOFT 17 · INSURANCE PAYS 2 TO 1</textPath></text>
+          <text class="arc-big"><textPath href="#bj-arc1" startOffset="50%" text-anchor="middle">Blackjack pays 3 to 2</textPath></text>
+          <text class="arc-small"><textPath href="#bj-arc2" startOffset="50%" text-anchor="middle" id="bj-arc-rules">Dealer must stand on soft 17 · insurance pays 2 to 1</textPath></text>
         </svg>
       </div>
       <div class="bj-tray" id="bj-tray"></div>
@@ -102,6 +103,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'moon', watch: true, chips: '.bj-circle .chip-ico' });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
   $('#bj-rebet').addEventListener('change', (e) => ctx.send({ t: 'rebet', value: e.target.checked }));
   $('#bj-pill-fair').addEventListener('click', () => {
@@ -112,6 +114,7 @@ export function mount(c) {
 
 export function unmount() {
   document.body.classList.remove('four-color');
+  D?.fx.close();
   D = null;
   ctx = null;
 }
@@ -339,7 +342,7 @@ function renderPills(st) {
   $('#bj-pill-round').textContent = st.room.round_no ? `Round ${st.room.round_no} · ${sh ? sh.decks : s.decks} decks` : `${s.decks}-deck shoe`;
   const fair = $('#bj-pill-fair');
   fair.classList.toggle('hidden', !sh);
-  const rules = `DEALER ${s.h17 ? 'HITS' : 'MUST STAND ON'} SOFT 17 · INSURANCE PAYS 2 TO 1`;
+  const rules = `Dealer ${s.h17 ? 'hits' : 'must stand on'} soft 17 · insurance pays 2 to 1`;
   const arc = $('#bj-arc-rules');
   if (arc.textContent !== rules) arc.textContent = rules;
 }
@@ -412,7 +415,7 @@ function spotPoint(k, n, portrait) {
   }
   const t = n === 1 ? 0.5 : k / (n - 1);
   const th = Math.PI * (a0 + (a1 - a0) * t);
-  if (portrait) return { x: 50 + 44 * Math.cos(th), y: 56 + 38 * Math.sin(th) };
+  if (portrait) return { x: 50 + 44 * Math.cos(th), y: n >= 4 ? 94 - 44 * Math.abs(Math.cos(th)) ** 3.6 : 56 + 38 * Math.sin(th) };
   return { x: 50 + 47 * Math.cos(th), y: 6 + 89 * Math.sin(th) };
 }
 
@@ -491,7 +494,7 @@ function renderSpots(st) {
     circle.classList.toggle('draft', draft);
     circle.classList.toggle('empty', !amount);
     const color = CHIP_COLORS[Math.min(CHIP_COLORS.length - 1, Math.floor(Math.log10(Math.max(1, amount / st.room.settings.min_bet)) * 1.6))];
-    setHTML(circle, amount ? `<span class="chip-ico" style="--c:${color}"></span>${fmt(amount)}` : (betting && p.skipped ? '<small>sitting out</small>' : ''));
+    setHTML(circle, amount ? `<span class="chip-ico" data-fx="bet:${esc(p.id)}" data-n="${amount}" data-u="${st.room.settings.min_bet}" style="--c:${color}"></span>${fmt(amount)}` : (betting && p.skipped ? '<small>sitting out</small>' : ''));
 
     // tag: result of the round, insurance, or betting status
     const tag = $('.tag', el);
@@ -583,8 +586,8 @@ function renderDock(st) {
     const pending = D.sentFor === `${l.round}:${l.seq}` ? 'disabled' : '';
     btns = `<button class="btn act-call" data-g="hit" ${pending}>Hit<kbd>H</kbd></button>
       <button class="btn act-check" data-g="stand" ${pending}>Stand<kbd>S</kbd></button>`;
-    if (l.double) btns += `<button class="btn act-raise" data-g="double" ${pending}>Double <small>+${fmt(l.cost)}</small><kbd>D</kbd></button>`;
-    if (l.split) btns += `<button class="btn act-raise" data-g="split" ${pending}>Split <small>+${fmt(l.cost)}</small><kbd>P</kbd></button>`;
+    if (l.double) btns += `<button class="btn" data-g="double" ${pending}>Double <small>+${fmt(l.cost)}</small><kbd>D</kbd></button>`;
+    if (l.split) btns += `<button class="btn" data-g="split" ${pending}>Split <small>+${fmt(l.cost)}</small><kbd>P</kbd></button>`;
     if (l.surrender) btns += `<button class="btn act-fold" data-g="surrender" ${pending}>Surrender<kbd>R</kbd></button>`;
     if (s.odds_help) {
       const pr = probs(st);

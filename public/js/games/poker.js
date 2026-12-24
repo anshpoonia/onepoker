@@ -1,7 +1,8 @@
 // Texas Hold'em table UI. Mounted by the shell (app.js) while the room plays poker.
-import { $, $$, fmt, esc, hue, initials, setHTML, cardHTML } from '../util.js';
+import { $, $$, fmt, esc, hue, initials, setHTML, cardHTML, miniCard } from '../util.js';
 import { seatPoint, orderedPlayers, fitTable, setRing, POD_HTML } from '../table.js';
 import { sfx } from '../sound.js';
+import { open3D } from '../stage.js';
 import { verifyHand } from '../fair.js';
 import { chipNums, departedChipRow, giveActions, submitGive, standingsTable } from '../chips.js';
 
@@ -36,7 +37,7 @@ const TABLE_HTML = `
     <div class="table" id="table">
       <div class="rail"></div>
       <div class="felt">
-        <div class="felt-mark">FELT</div>
+        <div class="felt-mark">Felt</div>
         <div class="center">
           <div class="pot" id="pot"></div>
           <div class="board" id="board"></div>
@@ -86,6 +87,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
+  P.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, chips: '.chip-ico', puck: '#dealer-btn' });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
   document.body.classList.toggle('pk-keep', !!c.storage.get('felt.keepFolded', true));
   const slider = $('#raise-slider');
@@ -104,6 +106,7 @@ export function mount(c) {
 
 export function unmount() {
   document.body.classList.remove('four-color', 'pk-keep');
+  P?.fx.close();
   P = null;
   ctx = null;
 }
@@ -338,18 +341,37 @@ function renderTable(st) {
     if (!seen.has(id)) { el.remove(); P.seatEls.delete(id); }
   }
 
-  renderBets(st, ordered, hp, complete);
-  renderDealer(st, ordered);
   renderBoard(st, winningCards);
   renderPot(st);
   renderCenter(st);
+  renderBets(st, ordered, hp, complete); // after the middle: bets keep clear of it
+  renderDealer(st, ordered);
+}
+
+// Where each bet lies. On a phone the table is too narrow for bets beside the
+// pot and the board, so those slide down below the cards, one under another.
+function betSpots(n, amounts) {
+  const spots = amounts.map((_, k) => seatPoint(k, n, P.portrait ? 0.5 : 0.58));
+  if (!P.portrait) return spots;
+  const box = $('#table').getBoundingClientRect();
+  const pc = (px) => (px / box.height) * 100;
+  const top = pc($('#pot').getBoundingClientRect().top - box.top);
+  const end = pc($('#board').getBoundingClientRect().bottom - box.top);
+  const half = pc(13);
+  for (const left of [true, false]) {
+    let floor = end + half + pc(4);
+    spots.filter((p, k) => amounts[k] && (p.x < 49.9) === left && p.y + half > top)
+      .sort((a, b) => a.y - b.y)
+      .forEach((p) => { p.y = Math.max(p.y, floor); floor = p.y + half * 2; });
+  }
+  return spots;
 }
 
 function renderBets(st, ordered, hp, complete) {
   const n = ordered.length;
   const seen = new Set();
   const box = $('#bets');
-  const scale = P.portrait ? 0.5 : 0.58;
+  const spots = betSpots(n, ordered.map((p) => (complete ? hp.get(p.id)?.won : hp.get(p.id)?.bet) || 0));
   ordered.forEach((p, k) => {
     const x = hp.get(p.id);
     if (!x) return;
@@ -363,13 +385,13 @@ function renderBets(st, ordered, hp, complete) {
       box.appendChild(el);
       P.betEls.set(p.id, el);
     }
-    const pos = seatPoint(k, n, scale);
+    const pos = spots[k];
     el.style.left = `${pos.x}%`;
     el.style.top = `${pos.y}%`;
     el.classList.toggle('won', complete);
-    const bb = st.hand?.bb || st.room.settings.small_blind * 2;
-    const color = complete ? '#f4c45a' : amount >= bb * 10 ? '#2c2c2c' : amount >= bb * 3 ? '#2f6fd6' : '#d6453d';
-    setHTML(el, `<span class="chip-ico" style="--c:${color}"></span>${complete ? '+' : ''}${fmt(amount)}`);
+    const sb = st.hand?.sb || st.room.settings.small_blind;
+    const color = complete || amount >= sb * 20 ? 'var(--gold2)' : amount >= sb * 6 ? 'var(--card-black)' : 'var(--felt1)';
+    setHTML(el, `<span class="chip-ico" data-fx="bet:${esc(p.id)}" data-n="${amount}" data-u="${sb}" style="--c:${color}"></span>${complete ? '+' : ''}${fmt(amount)}`);
   });
   for (const [id, el] of P.betEls) {
     if (!seen.has(id)) { el.remove(); P.betEls.delete(id); }
@@ -417,7 +439,7 @@ function renderPot(st) {
   const h = st.hand;
   let html = '';
   if (h && h.phase !== 'complete' && h.total_pot > 0) {
-    html = `<span class="pot-chip"><span class="chip-ico" style="--c:#f4c45a"></span><small>POT</small>${fmt(h.total_pot)}</span>`;
+    html = `<span class="pot-chip"><span class="chip-ico" data-fx="pot" data-n="${h.total_pot}" data-u="${h.sb}" style="--c:var(--gold2)"></span><small>Pot</small>${fmt(h.total_pot)}</span>`;
     if (h.pots.length > 1) {
       html += h.pots.map((p, i) => `<span class="pot-chip side">${i === 0 ? 'Main' : `Side ${i}`} ${fmt(p.amount)}</span>`).join('');
     }
@@ -484,7 +506,7 @@ function renderDock(st) {
   const l = st.legal;
   const bits = [];
   const keep = ctx.storage.get('felt.keepFolded', true);
-  if (st.my_hand && x && x.cards && (!x.folded || keep)) bits.push(`<span class="my-hand${x.folded ? ' folded' : ''}">${x.folded ? 'You had ' : ''}${esc(st.my_hand)}</span>`);
+  if (st.my_hand && x && x.cards && (!x.folded || keep)) bits.push(`<button type="button" class="my-hand${x.folded ? ' folded' : ''}" data-g="rankings" title="See how hands rank">${x.folded ? 'You had ' : ''}${esc(st.my_hand)}</button>`);
   if (l) bits.push('<span class="timer-text" id="my-timer"></span>');
 
   if (l) {
@@ -686,6 +708,7 @@ export function onClick(t) {
     return true;
   }
   switch (t.dataset.g) {
+    case 'rankings': ctx.openTab('game'); return true;
     case 'show': ctx.send({ t: 'show' }); return true;
     case 'ready': ctx.send({ t: 'ready', value: true }); return true;
     case 'unready': ctx.send({ t: 'ready', value: false }); return true;
@@ -721,6 +744,50 @@ export function onKey(e) {
   } else return false;
   return true;
 }
+
+// ----------------------------------------------------------------- hand rankings
+// Best first. The number is how many of the five cards make the hand; the rest are faded.
+const RANKINGS = [
+  ['Royal Flush', 'Ten to Ace, one suit', 'As Ks Qs Js Ts', 5],
+  ['Straight Flush', 'Five in a row, one suit', '9h 8h 7h 6h 5h', 5],
+  ['Four of a Kind', 'Four of one rank', 'Qs Qh Qd Qc 7s', 4],
+  ['Full House', 'Three plus a pair', 'Js Jh Jd 4c 4h', 5],
+  ['Flush', 'Five of one suit', 'Kd Jd 9d 6d 3d', 5],
+  ['Straight', 'Five in a row', 'Ts 9h 8d 7c 6s', 5],
+  ['Three of a Kind', 'Three of one rank', '8s 8h 8d Kc 2s', 3],
+  ['Two Pair', 'Two different pairs', 'As Ah 6d 6c 9s', 4],
+  ['Pair', 'Two of one rank', 'Ts Th Kd 7c 4s', 2],
+  ['High Card', 'Your best single card', 'Ah Jd 8c 5s 2h', 1],
+];
+
+// "Pair of Eights" is a Pair; "Flush, King high" is a Flush.
+function handKind(name) {
+  if (!name) return null;
+  return name.startsWith('Pair of') ? 'Pair' : name.split(',')[0];
+}
+
+export const extraTab = {
+  label: 'Hands',
+  html(st) {
+    const x = st.hand?.players.find((p) => p.id === st.me);
+    const mine = x?.cards ? handKind(st.my_hand) : null;
+    const rows = RANKINGS.map(([name, text, cards, n], i) => {
+      const eg = cards.split(' ').map((c, k) => `<span class="${k < n ? '' : 'off'}">${miniCard(c)}</span>`).join('');
+      return `<tr class="${name === mine ? 'mine' : ''}"><td class="no">${i + 1}</td>
+        <td><b>${name}</b><small>${text}</small>${name === mine ? '<em>You have this now</em>' : ''}</td>
+        <td class="eg">${eg}</td></tr>`;
+    }).join('');
+    return `<div class="pk-hands">
+      <h3>Best hand first</h3>
+      <table><tbody>${rows}</tbody></table>
+      <ul>
+        <li>You play the best five cards from your two and the five on the table.</li>
+        <li>Same kind of hand? The higher cards win, then the best leftover card.</li>
+        <li>Suits never break a tie. If all five cards match, the pot is split.</li>
+      </ul>
+    </div>`;
+  },
+};
 
 // ----------------------------------------------------------------- drawer & modal hooks
 export function playerRow(p) {

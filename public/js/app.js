@@ -7,6 +7,9 @@ import { sfx, unlock, isMuted, setMuted } from './sound.js';
 import { $, $$, esc, hue, initials, storage, setHTML, miniCard, miniBid } from './util.js';
 import { fieldsHTML, readFields, writeFields } from './forms.js';
 import { GAMES, byId } from './games/index.js';
+import { ICONS } from './icons.js';
+import { applyLook, onLook, setLook, simple, setSimple, swatchesHTML } from './look.js';
+import { open3D } from './stage.js';
 
 // ===================================================================== state
 const S = {
@@ -50,6 +53,11 @@ const ctx = {
   yourTurn() {
     sfx.turn();
     try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(60); } catch {}
+  },
+  // Bring up one of the side panel's tabs (opening the panel on small screens).
+  openTab(tab) {
+    selectTab(tab);
+    $('#drawer').classList.add('open');
   },
   setGiveOpen(id) {
     S.giveOpen = id;
@@ -177,10 +185,22 @@ function showLanding(message) {
   url.search = '';
   history.replaceState(null, '', url);
   prefillLanding('');
+  showHero();
   if (message) toast(message);
 }
 
+// The little still life on the front page, once the page itself is up.
+function showHero() {
+  clearTimeout(S.heroT);
+  S.heroT = setTimeout(() => {
+    if (!S.hero && !$('#landing').classList.contains('hidden')) { S.hero = open3D($('#hero'), 'still'); S.hero.sync(); }
+  }, 250);
+}
+
 function showGame() {
+  clearTimeout(S.heroT);
+  S.hero?.close();
+  S.hero = null;
   $('#landing').classList.add('hidden');
   $('#game').classList.remove('hidden');
   layout();
@@ -192,8 +212,13 @@ function mountGame(id) {
   if (!mod) return;
   S.mod = mod;
   S.modId = id;
-  mod.mount(ctx);
   document.body.dataset.game = id;
+  useStyles(id);
+  mod.mount(ctx);
+  // Some games add a tab of their own to the side panel (Poker's hand rankings).
+  $('#tab-game').textContent = mod.extraTab?.label || '';
+  $('#tab-game').classList.toggle('hidden', !mod.extraTab);
+  if (!mod.extraTab && currentTab() === 'game') selectTab('log');
   S.settingsDirty = false;
   S.giveOpen = null;
   layout();
@@ -204,7 +229,14 @@ function unmountGame() {
   S.mod = null;
   S.modId = null;
   delete document.body.dataset.game;
-  for (const sel of ['#game-root', '#dock', '#pills']) { const el = $(sel); if (el) { el.innerHTML = ''; el._html = null; } }
+  useStyles(null);
+  for (const sel of ['#game-root', '#dock', '#pills', '#pane-game']) { const el = $(sel); if (el) { el.innerHTML = ''; el._html = null; } }
+}
+
+// Only the stylesheet of the game on screen applies, so one game's class names
+// can never change how another game looks.
+function useStyles(id) {
+  for (const link of $$('link[data-css]')) link.media = link.dataset.css === id ? 'all' : 'not all';
 }
 
 // --------------------------------------------------------------- landing
@@ -213,10 +245,11 @@ function renderPicker() {
   if (!S.pick || !byId[S.pick]) S.pick = games[0].id;
   setHTML($('#game-picker'), games.map((g) => `
     <button type="button" class="game-card${g.id === S.pick ? ' on' : ''}" data-pick="${g.id}" aria-pressed="${g.id === S.pick}">
-      <span class="gc-icon gc-${g.id}">${g.icon}</span>
-      <span class="gc-text"><span class="gc-title">${esc(g.title)}</span><span class="gc-blurb">${esc(g.blurb)}</span><span class="gc-meta">${esc(g.players)}</span></span>
+      <span class="gc-icon">${ICONS[g.id]}</span>
+      <span class="gc-text"><span class="gc-title">${esc(g.title)}</span><span class="gc-meta">${esc(g.players)}</span></span>
     </button>`).join(''));
   const meta = byId[S.pick].meta;
+  $('#game-blurb').textContent = meta.blurb;
   const box = $('#host-fields');
   if (box.dataset.game !== meta.id) {
     box.dataset.game = meta.id;
@@ -388,8 +421,16 @@ function renderDrawer(st) {
   if (!rx.childElementCount) rx.innerHTML = st.room.reactions.map((e) => `<button type="button" data-emoji="${e}" title="React">${e}</button>`).join('');
 
   renderPlayers(st);
+  if (S.mod.extraTab) setHTML($('#pane-game'), S.mod.extraTab.html(st));
   renderHost(st);
   renderChatBox(st);
+}
+
+// Palette and graphics choices, kept on this device.
+function renderLook() {
+  setHTML($('#landing-looks'), swatchesHTML());
+  setHTML($('#prefs-look'), `${swatchesHTML()}
+    <label class="check"><input type="checkbox" data-pref="simple" ${simple() ? 'checked' : ''}><span>Simple graphics (no 3D)</span></label>`);
 }
 
 // Games with private channels (Mafia) describe where you can talk right now.
@@ -436,13 +477,13 @@ function logEntryHTML(e, st) {
   }
   let text = esc(e.text);
   if (e.name && e.text.startsWith(e.name)) text = `<span class="who">${esc(e.name)}</span>${esc(e.text.slice(e.name.length))}`;
-  return `<li class="${esc(e.kind)}">${text}${extra}</li>`;
+  return `<li class="k-${esc(e.kind)}">${text}${extra}</li>`; // prefixed: a "card" or "hand" line must not look like one
 }
 
 function addLocalLog(text, kind) {
   const list = $('#log');
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-  list.insertAdjacentHTML('beforeend', `<li class="${kind}">${esc(text)}</li>`);
+  list.insertAdjacentHTML('beforeend', `<li class="k-${kind}">${esc(text)}</li>`);
   if (nearBottom) list.scrollTop = list.scrollHeight;
 }
 
@@ -501,9 +542,9 @@ function renderHost(st) {
   const others = GAMES.map((g) => g.meta).filter((g) => g.id !== st.game);
   const playing = r.status === 'playing';
   setHTML($('#switch-box'), `<h3>Game</h3>
-    <div class="switch-row"><span class="current">${byId[st.game]?.meta.icon || ''} ${esc(byId[st.game]?.meta.title || st.game)}</span>
-    ${others.map((g) => `<button class="btn small" data-act="switch" data-game="${g.id}" ${playing ? 'disabled' : ''}>Switch to ${esc(g.title)}</button>`).join('')}</div>
-    ${playing ? '<p class="hint">End the current game to switch.</p>' : '<p class="hint">Everyone stays seated and the chat carries over.</p>'}`);
+    <p class="current">${ICONS[st.game] || ''}${esc(byId[st.game]?.meta.title || st.game)}</p>
+    <div class="switch-row">${others.map((g) => `<button class="btn small" data-act="switch" data-game="${g.id}" title="Switch to ${esc(g.title)}" ${playing ? 'disabled' : ''}>${ICONS[g.id]}${esc(g.title)}</button>`).join('')}</div>
+    ${playing ? '<p class="hint">End the current game to switch.</p>' : '<p class="hint">Pick another game. Everyone stays seated and the chat carries over.</p>'}`);
 
   const form = $('#settings-form');
   const meta = S.mod.meta;
@@ -525,13 +566,14 @@ function renderModal(st) {
   if (o && S.dismissedOver !== o.key && S.modal !== 'over') {
     const host = isHost(st);
     const switches = host ? GAMES.map((g) => g.meta).filter((g) => g.id !== st.game)
-      .map((g) => `<button class="btn" data-act="switch" data-game="${g.id}">${g.icon} Play ${esc(g.title)}</button>`).join('') : '';
+      .map((g) => `<button class="btn small" data-act="switch" data-game="${g.id}">${ICONS[g.id]}${esc(g.title)}</button>`).join('') : '';
     openModal('over', `${o.html}
       <div class="modal-actions">
-        ${host ? o.again : ''}${switches}
+        ${host ? o.again : ''}
         <button class="btn" data-act="dismiss-over" data-key="${esc(o.key)}">View table</button>
         <button class="btn ghost" data-act="leave">Leave</button>
-      </div>`);
+      </div>
+      ${switches ? `<div class="modal-switch"><p class="hint">Or play something else</p><div class="switch-row">${switches}</div></div>` : ''}`);
   } else if (!over && S.modal === 'over') {
     closeModal();
   }
@@ -612,8 +654,9 @@ function tick() {
 // ===================================================================== events
 function onClick(e) {
   unlock();
-  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-card],[data-rank],[data-chip],[data-level],[data-call],[data-pick]');
+  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-card],[data-rank],[data-chip],[data-level],[data-call],[data-pick],[data-look]');
   if (!t || t.disabled) return;
+  if (t.dataset.look) { setLook(t.dataset.look); return; }
   if (t.dataset.pick) {
     S.pick = t.dataset.pick;
     storage.set('felt.lastGame', S.pick);
@@ -670,8 +713,10 @@ function bindUI() {
   document.addEventListener('pointerdown', unlock, { once: true });
   document.addEventListener('change', (e) => {
     const pref = e.target.dataset?.pref;
-    if (pref) S.mod?.onPref?.(pref, e.target.checked);
+    if (pref === 'simple') setSimple(e.target.checked);
+    else if (pref) S.mod?.onPref?.(pref, e.target.checked);
   });
+  onLook(() => { renderLook(); S.mod?.onLook?.(); });
 
   // Landing: host
   const hf = $('#host-form');
@@ -749,13 +794,16 @@ function bindUI() {
     toast('Settings saved', 'ok');
   });
 
+  for (const link of $$('link[data-css]')) link.addEventListener('load', () => layout());
   new ResizeObserver(() => layout()).observe($('#game-root'));
   window.addEventListener('resize', layout);
   setInterval(tick, 200);
 }
 
 // ===================================================================== boot
+applyLook();
 bindUI();
+renderLook();
 const roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
 if (S.session && (!roomParam || S.session.room === roomParam)) {
   showGame();
@@ -763,6 +811,7 @@ if (S.session && (!roomParam || S.session.room === roomParam)) {
   S.session = null;
   storage.sset('felt.session', null);
   prefillLanding(roomParam);
+  showHero();
   if (roomParam) setTimeout(() => $('#join-form').elements.name.focus(), 50);
 }
 net.connect();

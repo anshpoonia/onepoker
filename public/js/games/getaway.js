@@ -3,6 +3,7 @@
 // (bank your bag). Too much noise and everyone who stayed is caught.
 import { $, esc, hue, initials, setHTML } from '../util.js';
 import { sfx } from '../sound.js';
+import { open3D } from '../stage.js';
 import { verifyCommitment } from '../fair.js';
 import { matchHostButtons, plural } from '../match.js';
 
@@ -40,6 +41,7 @@ const TABLE_HTML = `
     <div class="ga-flash" id="ga-flash"></div>
     <div class="ga-top" id="ga-top"></div>
     <div class="ga-panel">
+      <div class="ga-scene" id="ga-scene"></div>
       <div class="ga-meter" id="ga-meter"></div>
       <div class="ga-room" id="ga-room"></div>
     </div>
@@ -68,10 +70,11 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
+  D.fx = open3D($('#ga-scene'), 'heist');
 }
 
 export function unmount() {
-  if (D) clearTimeout(D.flashT);
+  if (D) { clearTimeout(D.flashT); D.fx.close(); }
   D = null;
   ctx = null;
 }
@@ -167,6 +170,7 @@ export function render(st) {
   const m = live(st);
   $('#ga-pill').textContent = m && m.phase !== 'over' ? `Heist ${m.heist} of ${m.heists}` : `${plural(st.room.settings.heists, 'heist')}`;
   renderTop(st);
+  renderScene(st);
   renderMeter(st);
   renderRoom(st);
   renderCrew(st);
@@ -192,6 +196,26 @@ function renderTop(st) {
   ctx.tick();
 }
 
+// The corridor. It repeats what the rest of the page says, for the eye.
+function renderScene(st) {
+  const m = live(st);
+  $('#ga-scene').classList.toggle('off', !m || m.phase === 'over');
+  if (!m || m.phase === 'over') return;
+  const L = m.phase === 'reveal' ? m.last : null;
+  const meter = L ? L.meter : m.meter;
+  const state = (p) => (L ? (!L.picks?.[p.id] || L.picks[p.id] === 'run' ? 'ran' : L.caught ? 'caught' : 'in') : p.inside ? 'in' : 'ran');
+  D.fx.sync({
+    rooms: m.rooms,
+    room: m.room_no,
+    cash: m.phase === 'choose' ? m.card?.cash : L?.caught ? L.card.cash : 0,
+    diamond: m.phase === 'choose' && m.card?.extra === 'diamond',
+    danger: meter < m.lo ? (0.5 * meter) / m.lo : 0.5 + (0.5 * (meter - m.lo)) / Math.max(1, m.hi - m.lo),
+    alarm: !!L?.caught,
+    cracked: m.phase !== 'choose' && !!m.last?.vault_done,
+    crew: m.players.map((p) => ({ id: p.id, text: initials(nm(p.id)), color: `hsl(${hue(nm(p.id))}, 20%, 38%)`, state: state(p) })),
+  });
+}
+
 function renderMeter(st) {
   const m = live(st);
   const el = $('#ga-meter');
@@ -215,7 +239,7 @@ function renderMeter(st) {
       ? `The alarm was set at <b>${alarm}</b>${tripped ? ' — and it went off' : ''}`
       : `Alarm trips somewhere between <b>${m.lo}</b> and <b>${m.hi}</b> · noise <b>${shown}</b>`;
     const oddsLine = odds && m.phase === 'choose' && m.inside.length
-      ? `<div class="ga-odds"><span>If everyone sneaks: <b class="${odds.sneak > 0.4 ? 'hot' : odds.sneak > 0.15 ? 'warm' : 'cool'}">${pct(odds.sneak)}</b></span><span>If everyone grabs: <b class="${odds.grab > 0.4 ? 'hot' : odds.grab > 0.15 ? 'warm' : 'cool'}">${pct(odds.grab)}</b></span><span class="zero">chance of the alarm</span></div>`
+      ? `<div class="ga-odds"><span class="zero">Chance of the alarm:</span><span>all sneak <b class="${odds.sneak > 0.4 ? 'hot' : odds.sneak > 0.15 ? 'warm' : 'cool'}">${pct(odds.sneak)}</b></span><span>all grab <b class="${odds.grab > 0.4 ? 'hot' : odds.grab > 0.15 ? 'warm' : 'cool'}">${pct(odds.grab)}</b></span></div>`
       : '';
     setHTML(el, `<div class="ga-mlabel">${label}</div><div class="ga-bar">${zone}${fill}${before}${safe}${alarmMark}<div class="ga-ticks">${ticks}</div></div>${oddsLine}`);
   }

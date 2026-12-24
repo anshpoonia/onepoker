@@ -2,6 +2,7 @@
 import { $, fmt, esc, hue, initials, setHTML, clamp, dieHTML, miniBid } from '../util.js';
 import { seatPoint, orderedPlayers, fitTable, setRing, POD_HTML } from '../table.js';
 import { sfx } from '../sound.js';
+import { open3D } from '../stage.js';
 import { verifyCommitment } from '../fair.js';
 import { matchHostButtons } from '../match.js';
 
@@ -33,7 +34,7 @@ const TABLE_HTML = `
     <div class="table dice-table" id="table">
       <div class="rail"></div>
       <div class="felt">
-        <div class="felt-mark">LIAR'S DICE</div>
+        <div class="felt-mark">Liar's Dice</div>
         <div class="center dz-center" id="dz-center"></div>
       </div>
       <div id="seats"></div>
@@ -76,6 +77,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, dice: '.cup .die, .die.lg' });
   $('#dz-pill-fair').addEventListener('click', () => {
     const m = D.st?.match;
     if (m) ctx.toast(`Round ${m.round} dice commitment: ${m.commitment.slice(0, 20)}…`);
@@ -83,6 +85,7 @@ export function mount(c) {
 }
 
 export function unmount() {
+  D?.fx.close();
   D = null;
   ctx = null;
 }

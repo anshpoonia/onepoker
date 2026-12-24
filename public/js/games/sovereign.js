@@ -6,6 +6,7 @@
 // the first time it's needed), every preview and every forecast
 // (sovereign/sky.js) are worked out right here in the browser.
 import { $, esc, setHTML, storage } from '../util.js';
+import { simple } from '../look.js';
 import { sfx } from '../sound.js';
 import { matchHostButtons, plural } from '../match.js';
 import * as sky from './sovereign/sky.js';
@@ -96,7 +97,8 @@ async function openSky(forceFlat = false) {
     lost() { ctx?.toast('The 3D view stopped, so here is the simple one'); reopenSky(true); },
   };
   let scene = null;
-  if (!forceFlat && !storage.get('felt.sv.simple', false)) {
+  mine.simple = simple();
+  if (!forceFlat && !mine.simple) {
     try {
       const mod = await import('./sovereign/scene.js');
       if (D !== mine) return;
@@ -988,10 +990,8 @@ export function hostButtons(st) {
   return base + (st.match && st.room.status === 'playing' && st.match.phase !== 'over' ? '<button class="btn small" data-g="save">💾 Save game</button>' : '');
 }
 
-export function prefsHTML() {
-  return `<label class="check"><input type="checkbox" data-pref="sv-simple" ${storage.get('felt.sv.simple', false) ? 'checked' : ''}><span>Simple graphics (for slow devices)</span></label>`;
-}
-export function onPref(k, v) { if (k === 'sv-simple') { storage.set('felt.sv.simple', v); reopenSky(v); } }
+// The shell's "Simple graphics" switch; the palettes don't touch the night sky.
+export function onLook() { if (D && D.simple !== simple()) reopenSky(simple()); }
 
 export function overModal(st) {
   const m = st.match;

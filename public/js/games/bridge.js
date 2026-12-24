@@ -3,6 +3,7 @@
 import { $, esc, hue, initials, setHTML, cardHTML, fmt } from '../util.js';
 import { setRing } from '../table.js';
 import { sfx } from '../sound.js';
+import { open3D } from '../stage.js';
 import { verifyCommitment } from '../fair.js';
 import { matchHostButtons, plural } from '../match.js';
 
@@ -77,11 +78,13 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'rect', watch: true });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
 }
 
 export function unmount() {
   document.body.classList.remove('four-color');
+  D?.fx.close();
   D = null;
   ctx = null;
 }
@@ -446,7 +449,7 @@ function renderDock(st) {
       }).join('');
       const strains = ['C', 'D', 'H', 'S', 'N'].map((s) => {
         const c = `${D.level}${s}`;
-        return `<button class="sb${red(s) ? ' red' : ''}${st.hint?.call === c ? ' hinted' : ''}" data-call="${c}" ${legal.has(c) ? '' : 'disabled'}>${SYM[s]}</button>`;
+        return `<button class="br-suit${red(s) ? ' red' : ''}${st.hint?.call === c ? ' hinted' : ''}" data-call="${c}" ${legal.has(c) ? '' : 'disabled'}>${SYM[s]}</button>`;
       }).join('');
       boxHTML = `<div class="levels">${levels}</div><div class="strains">${strains}</div>
         <div class="others"><button class="btn act-call${st.hint?.call === 'P' ? ' hinted' : ''}" data-call="P">Pass</button>
