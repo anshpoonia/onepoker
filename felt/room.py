@@ -23,6 +23,8 @@ Hooks a game overrides (all optional except where noted):
   on_restore(now)             re-arm game timers after a restart
   _sync_timers()              (re)arm turn timers after presence changes
   cmd_<name>(pid, msg)        client requests ``{"t": "<name>", ...}``
+  fast(pid, text)             a fast-lane packet (real-time games only); answer
+                              everyone at once with ``self.on_fast(self, text)``
 """
 from __future__ import annotations
 
@@ -164,6 +166,7 @@ class BaseRoom:
         self.last_activity = clock()
         self.on_change = None  # callback(room)
         self.on_event = None  # callback(room, event_dict)
+        self.on_fast = None  # callback(room, text): newest-wins broadcast for real-time games
         self._timers: dict = {}
         self.setup()
 
@@ -231,6 +234,9 @@ class BaseRoom:
         pass
 
     def _sync_timers(self) -> None:
+        pass
+
+    def fast(self, pid, text: str) -> None:
         pass
 
     # ------------------------------------------------------------ plumbing

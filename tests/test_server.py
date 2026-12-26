@@ -18,6 +18,7 @@ class Client:
     def __init__(self, ws):
         self.ws = ws
         self.msgs = []
+        self.fast = []  # fast-lane packets (House of Karts)
         self.state = None
         self.joined = None
         self.changed = asyncio.Event()
@@ -33,6 +34,10 @@ class Client:
             if raw is None:
                 self.changed.set()
                 return
+            if raw.startswith("~"):
+                self.fast.append(raw)
+                self.changed.set()
+                continue
             m = json.loads(raw)
             self.msgs.append(m)
             if m["t"] == "state":
@@ -697,6 +702,54 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
             await c.send(t="seen", round=c.state["match"]["round"])
         await host.wait(lambda c: c.state["match"]["phase"] == "plan" and c.state["match"]["round_no"] == 2, timeout=5)
         self.assertTrue(all(not c.errors() for c in (host, guest)), [c.errors() for c in (host, guest)])
+
+    async def test_a_race_over_the_wire(self):
+        from games.karts import room as kr
+        kr_grid, kr.GRID_SECONDS = kr.GRID_SECONDS, 0.4
+        self.addCleanup(setattr, kr, "GRID_SECONDS", kr_grid)
+        host = await self.client()
+        await host.send(t="create", game="karts", name="Host", settings={"mode": 0, "track": 1, "robots": 3, "heats": 1, "laps": 1})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        await guest.ws.send("~0:0,0,0,0,0,0,0,0,0,0")  # nothing on: ignored
+        await host.send(t="start")
+        for c in (host, guest):
+            await c.wait(lambda c: c.state["match"] and c.state["match"]["phase"] == "load")
+            await c.send(t="loaded", heat=1)
+            await c.send(t="clock", c=5)
+            await c.wait(lambda c: any(m.get("type") == "clock" for m in c.msgs))
+        await host.wait(lambda c: c.state["match"]["phase"] == "race")
+        karts = host.state["match"]["karts"]
+        gk = next(k["k"] for k in karts if k["pid"] == guest.joined["pid"])
+        self.assertEqual(sum(k["owner"] == host.joined["pid"] for k in karts), 2)
+        # where the guest is reaches everyone; where the guest says somebody else is reaches nobody
+        packet = f"{gk}:100,200,-300,0,0,1500,0,0,40,0"
+        await guest.ws.send("~" + packet)
+        await host.wait(lambda c: ("~" + packet) in c.fast)
+        await guest.ws.send(f"~{(gk + 1) % 3}:1,1,1,0,0,0,0,0,0,0")
+        for junk in ("~", "~~~", "~" + "x" * 3000, "~{}", "~\u0000", "~\U0001f3ce"):
+            await guest.ws.send(junk)
+        # a flood is thinned out, not punished
+        for i in range(300):
+            await guest.ws.send(f"~{gk}:{i},0,0,0,0,0,0,0,0,0")
+        await asyncio.sleep(0.4)
+        self.assertLess(len(host.fast), 12)
+        self.assertTrue(all(p.startswith((f"~{gk}:", "~0:", "~1:", "~2:")) and p.count(":") == 1 for p in host.fast))
+        await asyncio.sleep(1.3)
+        await guest.send(t="go", heat=1, ev=[["g", gk, 1, 1.6]])
+        await host.wait(lambda c: any(m.get("type") == "karts" and m["ev"][0][:3] == ["g", gk, 1] for m in c.msgs))
+        self.assertFalse(host.errors() + guest.errors())
+        await guest.close()
+
+        async def awake():
+            while True:
+                await host.ws.send("~")
+                await asyncio.sleep(0.5)
+        beat = asyncio.create_task(awake())
+        self.addCleanup(beat.cancel)
+        await host.wait(lambda c: any(e[0] == "o" and set(e[1]) == {host.joined["pid"]} for m in c.msgs if m.get("type") == "karts" for e in m["ev"]), timeout=8)
 
 
 if __name__ == "__main__":

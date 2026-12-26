@@ -1,10 +1,15 @@
-# ♠🂡👑🏙️🎲🃏🔪✏️🚨 Felt — game night with friends
+# 🏎️♠🂡👑🏙️🎲🃏🔪✏️🚨 Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
 
 **Games**
 
+- **House of Karts**: a 3D kart racer on a giant card table, for 1–10 players plus robots.
+  Your weapons are playing cards: drive through them, hold up to three, and play a suit
+  together for more. Drift boosts, slipstreams, three circuits, and a chip battle on a
+  turning roulette wheel. Keyboard, phone or gamepad.
+  **[How to play House of Karts →](docs/karts.md)**
 - **Sovereign**: an original strategy game where the map is a clock. Worlds circle a dying
   star in 3D, and you score when yours line up. Every round everyone secretly picks two
   of five commands, then the whole table's plans play out at once. The future sky is
@@ -155,6 +160,26 @@ The rules the table enforces:
 
 **Keys:** `F` fold · `C` check/call · `R` open raise (↑/↓ adjust, `Enter` confirm, `Esc` cancel).
 **Pre-actions:** tick *Check/Fold*, *Check*, *Call* or *Call any* while you wait.
+
+### House of Karts
+
+Full guide: **[docs/karts.md](docs/karts.md)**.
+
+- **A grand prix of heats:** races on three circuits, and chip battles on The Wheel. Points for
+  places, the fastest lap and the most hits. The leader starts the next heat at the back.
+- **Cards are weapons.** ♦ boost, ♠ dart, ♣ trap, ♥ shield. Two or three of a suit played
+  together become rams, homing darts, minefields and shockwaves. The back of the pack draws
+  better cards.
+- **Robots** fill the grid in three strengths. Each picks one of the people as its rival and
+  races near them, so everyone has somebody to fight, not only whoever is in front.
+- **Nobody is left stranded.** If a connection drops, a phone locks or a tab slows to a
+  crawl, another player's browser drives that kart until its owner is back.
+- **Light on the server.** Browsers do the driving, robots and drawing. The server passes
+  positions on and referees. On the laptop it was built on, a full race of ten players used
+  a little over 2% of one processor core and sent each player around 6 KB a second.
+
+**Keys:** arrows or `WASD` drive · `Shift` drift · `Space` play your cards · `1`–`3` pick one ·
+`C` look back · `R` back on the road · `F` full screen · `Tab` watch someone else.
 
 ### Sovereign
 
@@ -393,6 +418,7 @@ games/
   bridge/              rules + scoring, robot bidding & card play, game engine, BridgeRoom
   mafia/               Mafia rules engine, MafiaRoom (roles, private chat channels)
   inkling/             word bank, drawing/guessing engine, InklingRoom (ink stream, hints)
+  karts/               kart race referee (gates, cards, hits, chips, points), KartsRoom (start signal, position relay, who drives what)
   getaway/             heist engine (shares, shared alarm, sealed buildings), GetawayRoom
   sovereign/           the turning sky, rules tables, simultaneous-round engine, AI Houses, save files, SovereignRoom
   tycoon/              the India board & cards, share-based property engine, robot player, TycoonRoom (auction clock)
@@ -400,14 +426,15 @@ games/
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
+  js/games/            one module per game (karts, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
   js/games/sovereign/  its 3D sky (scene, shaders), 2D fallback, icons, and a mirror of the server's sky maths
+  js/karts/            House of Karts without the drawing: tracks, driving, robots, races; plus its controls, HUD and flat view
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
   js/look.js, stage.js the palettes and the "Simple graphics" switch; opens a 3D view over a game, or leaves it flat
-  js/three/            the 3D views: table pieces (mirror, kit), Mafia's village, Getaway's corridor, Inkling's pencil, home page
+  js/three/            the 3D views: table pieces (mirror, kit), House of Karts, Mafia's village, Getaway's corridor, Inkling's pencil, home page
   js/vendor/three/     Three.js r180 (MIT licence, included), loaded after the page is already usable
 tests/                 unit, fuzz, chaos and end-to-end tests
-docs/                  how-to-play guides to share with friends (Sovereign, Tycoon, Mafia, Getaway, Inkling)
+docs/                  how-to-play guides to share with friends (House of Karts, Sovereign, Tycoon, Mafia, Getaway, Inkling)
 ```
 
 ### Adding a game
@@ -420,7 +447,9 @@ docs/                  how-to-play guides to share with friends (Sovereign, Tyco
    Bridge's robots work. Games where everyone acts at once subclass `PhaseRoom` instead:
    timed phases that end early once everyone is done, plus private "whisper" log entries
    (Mafia, Inkling and Getaway). Live data that shouldn't be in every snapshot (Inkling's
-   drawing) goes out as room events, which can target specific players. Games
+   drawing) goes out as room events, which can target specific players. Real-time games
+   can also use the *fast lane* (`fast()` and `on_fast`, see `games/karts`): small text
+   packets, bundled and newest-wins, that skip JSON and snapshots altogether. Games
    played for chips subclass `ChipRoom` to get the money ledger, grants, rebuys and
    standings (poker and blackjack do). Register it in `games/__init__.py`.
 2. **Client:** create `public/js/games/<id>.js` exporting `meta` (title, blurb,
@@ -437,7 +466,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-463 tests, including:
+541 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -468,6 +497,12 @@ python3 -m unittest discover -s tests -t .
   pauses at every kind of room. They assert the ledger always balances and a running
   game is never left with nobody on the clock. In Mafia, they also check that nobody is
   ever shown a living player's role or a private chat they shouldn't see.
+- **Whole races.** Several copies of House of Karts' browser code drive full grands prix
+  against the real room over a made-up slow network. They check that no kart ever leaves the
+  road, every browser agrees with the server, dropped connections, frozen tabs, pauses and
+  restarts all recover, and an ordinary driver gets a close race. The referee is fed tens of
+  thousands of false or garbled claims, and none of them count. (These need the JavaScript
+  engine that ships with macOS, and are skipped elsewhere.)
 - **Client checks.** Every script parses, one game's styles can't affect another, every
   palette is complete, and Poker's Hands tab agrees with the code that picks the winner.
 - **End-to-end tests.** They drive the real server over real sockets: no leaked cards
@@ -484,6 +519,11 @@ python3 -m unittest discover -s tests -t .
 - **Snapshots, coalesced.** After any change each player gets a personal snapshot of the
   room. Only the newest snapshot is queued per connection, so a slow phone can't build a
   backlog.
+- **Real time on a small server.** In House of Karts each browser simulates its own kart and
+  smooths everyone else's from positions sent up to 12 times a second. What counts (gates, laps,
+  cards, hits, chips) is claimed by browsers and ruled on by the server, which rejects
+  skipped gates, impossible speeds and cards you don't hold. The victim's own browser calls
+  each hit, so you're never hit by something you dodged on your screen.
 - **Hardening.** Per-connection rate limiting, 8 KB message cap, heartbeats to drop dead
   sockets, path-traversal-safe static serving, input validation on every field, and
   client commands can only reach `cmd_*` handlers.

@@ -38,6 +38,9 @@ const ctx = {
   get pills() { return $('#pills'); },
   storage,
   send,
+  // for games that talk many times a second: these fail quietly while the line is down
+  post: (msg) => net.send(msg),
+  fast: (text) => net.sendFast(text),
   toast,
   addLocalLog,
   nameOf,
@@ -78,6 +81,7 @@ const net = new Net(wsURL(), {
     else if (S.intent) net.send(S.intent);
   },
   onMessage: handleMessage,
+  onFast: (text) => S.mod?.onFast?.(text),
   onStatus(status) {
     clearTimeout(S.connTimer);
     if (status === 'open') { $('#conn').classList.add('hidden'); return; }
@@ -613,7 +617,8 @@ function showReaction(pid, emoji) {
 }
 
 function drawerVisible() {
-  return window.innerWidth >= 1100 || $('#drawer').classList.contains('open');
+  const el = $('#drawer');
+  return el.classList.contains('open') || (window.innerWidth >= 1100 && getComputedStyle(el).position !== 'fixed'); // House of Karts keeps it tucked away
 }
 function currentTab() {
   return $('.tab.active')?.dataset.tab;

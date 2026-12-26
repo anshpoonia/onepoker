@@ -6,7 +6,7 @@
 import { onLook, simple } from './look.js';
 
 let can = null;
-function webgl() {
+export function webgl() {
   if (can === null) {
     try {
       const gl = document.createElement('canvas').getContext('webgl2');

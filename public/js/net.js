@@ -3,11 +3,12 @@
 // and instant retry when the tab becomes visible or the network comes back.
 
 export class Net {
-  constructor(url, { onOpen, onMessage, onStatus }) {
+  constructor(url, { onOpen, onMessage, onStatus, onFast }) {
     this.url = url;
     this.onOpen = onOpen;
     this.onMessage = onMessage;
     this.onStatus = onStatus;
+    this.onFast = onFast;
     this.ws = null;
     this.attempt = 0;
     this.timer = null;
@@ -46,6 +47,8 @@ export class Net {
     };
     ws.onmessage = (ev) => {
       this.lastHeard = Date.now();
+      // "~…" is the fast lane: positions in a moving game, handed over as they are.
+      if (typeof ev.data === 'string' && ev.data[0] === '~') { this.onFast?.(ev.data.slice(1)); return; }
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
       this.onMessage(msg);
@@ -99,6 +102,13 @@ export class Net {
   send(obj) {
     if (!this.open) return false;
     this.ws.send(JSON.stringify(obj));
+    return true;
+  }
+
+  /** The fast lane: newest position or nothing. If the line is backed up, this one is simply skipped. */
+  sendFast(text) {
+    if (!this.open || this.ws.bufferedAmount > 2000) return false;
+    this.ws.send(`~${text}`);
     return true;
   }
 }

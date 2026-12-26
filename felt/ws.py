@@ -48,6 +48,20 @@ def _xor(data: bytes, mask: bytes) -> bytes:
     return (int.from_bytes(data, "big") ^ int.from_bytes(full, "big")).to_bytes(n, "big")
 
 
+def text_frame(text: str) -> bytes:
+    """A complete server-to-client text frame (servers don't mask, so every
+    peer can be sent the very same bytes)."""
+    payload = text.encode("utf-8")
+    n = len(payload)
+    if n < 126:
+        head = bytes([0x80 | OP_TEXT, n])
+    elif n < 1 << 16:
+        head = struct.pack("!BBH", 0x80 | OP_TEXT, 126, n)
+    else:
+        head = struct.pack("!BBQ", 0x80 | OP_TEXT, 127, n)
+    return head + payload
+
+
 class WebSocket:
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, *,
                  client: bool = False, max_size: int = 1 << 16):
@@ -86,6 +100,15 @@ class WebSocket:
     async def send(self, text: str) -> None:
         await self._write(self._frame(OP_TEXT, text.encode("utf-8")))
 
+    async def send_frame(self, frame: bytes) -> None:
+        """Send a frame built once by ``text_frame`` and shared by many peers."""
+        await self._write(frame)
+
+    def buffered(self) -> int:
+        """Bytes written but not yet taken by the network."""
+        transport = self.writer.transport
+        return transport.get_write_buffer_size() if transport else 0
+
     async def ping(self, data: bytes = b"") -> None:
         await self._write(self._frame(OP_PING, data))
 
@@ -95,8 +118,7 @@ class WebSocket:
         if self.closed:
             return 0
         self.writer.write(self._frame(OP_PING, b""))
-        transport = self.writer.transport
-        return transport.get_write_buffer_size() if transport else 0
+        return self.buffered()
 
     async def close(self, code: int = 1000, reason: str = "") -> None:
         if not self._close_sent and not self.closed:

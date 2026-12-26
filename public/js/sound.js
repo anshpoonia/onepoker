@@ -51,6 +51,47 @@ function noise(dur, { gain = 0.05, at = 0, freq = 3000 } = {}) {
   src.start(t0);
 }
 
+/** A running engine: call set() every frame, stop() when you're done. Silent whenever sound is off. */
+export function engine() {
+  let n = null;
+  const build = () => {
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    const soft = ctx.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 500;
+    const oscs = [['sawtooth', 1, 0.5], ['square', 0.5, 0.35], ['triangle', 2.01, 0.25]].map(([type, ratio, level]) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      g.gain.value = level;
+      o.connect(g).connect(soft);
+      o.start();
+      return { o, ratio };
+    });
+    soft.connect(out).connect(ctx.destination);
+    n = { out, soft, oscs };
+  };
+  const stop = () => {
+    if (!n) return;
+    for (const { o } of n.oscs) { try { o.stop(); } catch {} }
+    n.out.disconnect();
+    n = null;
+  };
+  return {
+    /** revs and load from 0 to 1 */
+    set(revs, load) {
+      if (muted || !ctx || ctx.state !== 'running') { stop(); return; }
+      if (!n) build();
+      const t = ctx.currentTime;
+      for (const { o, ratio } of n.oscs) o.frequency.setTargetAtTime((46 + revs * 118) * ratio, t, 0.05);
+      n.soft.frequency.setTargetAtTime(260 + revs * 700 + load * 500, t, 0.06);
+      n.out.gain.setTargetAtTime(0.012 + load * 0.016, t, 0.08);
+    },
+    stop,
+  };
+}
+
 export const sfx = {
   turn() { tone(740, 0.13, { gain: 0.08 }); tone(988, 0.2, { gain: 0.08, at: 0.12 }); },
   card() { noise(0.07, { gain: 0.12, freq: 2400 }); },
@@ -76,5 +117,13 @@ export const sfx = {
   gavel() { noise(0.05, { gain: 0.14, freq: 1200 }); tone(140, 0.12, { gain: 0.1 }); noise(0.05, { gain: 0.14, freq: 1200, at: 0.22 }); tone(140, 0.14, { gain: 0.1, at: 0.22 }); },
   pick() { tone(660, 0.06, { type: 'triangle', gain: 0.05 }); tone(880, 0.08, { type: 'triangle', gain: 0.04, at: 0.05 }); },
   alarm() { for (let i = 0; i < 4; i++) { tone(880, 0.22, { type: 'square', gain: 0.035, at: i * 0.42, slide: 0.62 }); tone(620, 0.2, { type: 'square', gain: 0.03, at: i * 0.42 + 0.21, slide: 1.4 }); } },
+  // karts
+  beep(go) { tone(go ? 1047 : 523, go ? 0.5 : 0.16, { type: 'triangle', gain: 0.08 }); },
+  boost(n = 1) { noise(0.35, { gain: 0.1, freq: 900 }); tone(180, 0.35, { type: 'sawtooth', gain: 0.03, slide: 2 + n * 0.5 }); },
+  spark(n) { tone(900 + n * 260, 0.07, { type: 'triangle', gain: 0.04 }); },
+  whoosh() { noise(0.22, { gain: 0.1, freq: 1700 }); },
+  bonk(k = 1) { tone(120, 0.12, { gain: 0.05 + 0.05 * k, slide: 0.6 }); noise(0.05, { gain: 0.05 * k, freq: 700 }); },
+  wipeout() { noise(0.4, { gain: 0.12, freq: 600 }); tone(420, 0.6, { type: 'sawtooth', gain: 0.035, slide: 0.3 }); },
+  shield() { [659, 988, 1319].forEach((f, i) => tone(f, 0.25, { gain: 0.03, at: i * 0.05 })); },
   reveal() { [880, 1175, 1568].forEach((f, i) => tone(f, 0.3, { gain: 0.025, at: i * 0.06 })); },
 };

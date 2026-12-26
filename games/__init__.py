@@ -9,6 +9,7 @@ from games.bridge.room import Room as BridgeRoom
 from games.dice.room import Room as DiceRoom
 from games.getaway.room import Room as GetawayRoom
 from games.inkling.room import Room as InklingRoom
+from games.karts.room import Room as KartsRoom
 from games.mafia.room import Room as MafiaRoom
 from games.poker.room import Room as PokerRoom
 from games.sovereign.room import Room as SovereignRoom
@@ -24,6 +25,7 @@ GAMES = {
     InklingRoom.GAME: InklingRoom,
     GetawayRoom.GAME: GetawayRoom,
     TycoonRoom.GAME: TycoonRoom,
+    KartsRoom.GAME: KartsRoom,
     SovereignRoom.GAME: SovereignRoom,
 }
 

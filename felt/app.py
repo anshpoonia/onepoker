@@ -13,6 +13,11 @@ Design notes
     only the cards they're allowed to see.
   * State is pushed as full snapshots. Per connection only the *latest*
     snapshot is queued, so a slow phone can never build an unbounded backlog.
+  * Real-time games (House of Karts) also get a *fast lane*: short text packets
+    starting with "~" that skip JSON and snapshots. A room checks them, bundles
+    them a few times a second, and the bundle is built once and written to
+    everyone. It is only ever worth having the newest, so nothing queues up: a
+    connection that falls behind simply misses some.
   * Rooms are snapshotted to disk (atomic write) so a restart mid-hand resumes
     where it left off; clients reconnect automatically with their seat token.
 """
@@ -47,6 +52,10 @@ EMPTY_ROOM_TTL = 15 * 60
 SAVE_DEBOUNCE = 2.0
 RATE_BURST = 30
 RATE_PER_SEC = 12.0
+FAST_MARK = "~"
+FAST_BURST = 40
+FAST_PER_SEC = 24.0
+FAST_BACKLOG = 4096  # more than this still waiting to go out: skip fast packets for now
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -85,6 +94,9 @@ class Conn:
         self.tokens = float(RATE_BURST)
         self.refilled = time.monotonic()
         self.strikes = 0
+        self.fast: bytes | None = None
+        self.fast_tokens = float(FAST_BURST)
+        self.fast_refilled = self.refilled
         ws.on_pong = self.touch
 
     def touch(self) -> None:
@@ -99,6 +111,22 @@ class Conn:
             return True
         self.strikes += 1
         return False
+
+    def allow_fast(self) -> bool:
+        """The fast lane has its own allowance. Going over it isn't an offence:
+        the extra packets are just dropped."""
+        now = time.monotonic()
+        self.fast_tokens = min(FAST_BURST, self.fast_tokens + (now - self.fast_refilled) * FAST_PER_SEC)
+        self.fast_refilled = now
+        if self.fast_tokens < 1:
+            return False
+        self.fast_tokens -= 1
+        return True
+
+    def send_fast(self, frame: bytes) -> None:
+        if not self.closed:
+            self.fast = frame
+            self.wake.set()
 
     def send(self, msg: dict) -> None:
         if self.closed:
@@ -130,6 +158,10 @@ class Conn:
                 if self.state is not None and not self.closed:
                     text, self.state = self.state, None
                     await self.ws.send(text)
+                if self.fast is not None and not self.closed:
+                    frame, self.fast = self.fast, None
+                    if self.ws.buffered() < FAST_BACKLOG:
+                        await self.ws.send_frame(frame)
         except (ConnectionError, OSError):
             self.kill()
 
@@ -233,6 +265,7 @@ class App:
     def _wire(self, room: BaseRoom) -> None:
         room.on_change = self._room_changed
         room.on_event = self._room_event
+        room.on_fast = self._room_fast
 
     def _new_code(self) -> str:
         for _ in range(1000):
@@ -300,6 +333,11 @@ class App:
                 continue
             conn.send(msg)
 
+    def _room_fast(self, room: BaseRoom, text: str) -> None:
+        frame = wslib.text_frame(FAST_MARK + text)
+        for conn in self.room_conns.get(room.code, {}).values():
+            conn.send_fast(frame)
+
     def _bind(self, conn: Conn, room: BaseRoom, pid: str) -> None:
         self._unbind(conn)
         conns = self.room_conns.setdefault(room.code, {})
@@ -366,6 +404,16 @@ class App:
             log.exception("error handling %r", t)
             conn.send({"t": "error", "msg": "Something went wrong on the server", "code": "server", "for": t})
 
+    def handle_fast(self, conn: Conn, raw: str) -> None:
+        """A fast-lane packet. No replies and no errors: a bad one is ignored."""
+        room = self.rooms.get(conn.room) if conn.room else None
+        if room is None or conn.pid not in room.players:
+            return
+        try:
+            room.fast(conn.pid, raw[len(FAST_MARK):])
+        except Exception:
+            log.exception("error in the fast lane of %s", conn.room)
+
     def _room_or_error(self, code) -> BaseRoom:
         code = str(code or "").strip().upper()
         room = self.rooms.get(code)
@@ -400,7 +448,7 @@ class App:
         if room.status == "playing":
             raise GameError("Finish or end the current game first")
         new = cls.adopt(room, cls.clean_settings(settings))
-        room.on_change = room.on_event = None
+        room.on_change = room.on_event = room.on_fast = None
         room.close()
         self.rooms[room.code] = new
         self._wire(new)
@@ -490,6 +538,10 @@ class App:
                 if raw is None:
                     break
                 conn.touch()
+                if raw.startswith(FAST_MARK):
+                    if conn.allow_fast():
+                        self.handle_fast(conn, raw)
+                    continue
                 if not conn.allow():
                     if conn.strikes > 200:
                         break
