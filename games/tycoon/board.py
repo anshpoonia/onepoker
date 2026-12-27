@@ -179,7 +179,36 @@ FORTUNES = [
 ]
 
 DECKS = {"headline": HEADLINES, "fortune": FORTUNES}
+
+# Classic rules have no shares, so the cards about shares and chairs make way for these.
+_CLASSIC = {
+    "n1": {"text": "Sensex hits a record high! Your savings do well: collect ₹60.", "do": "money", "n": 60},
+    "n7": {"text": "A new metro line opens near your plots: collect ₹10 for every property you own.", "do": "per_control", "n": 10},
+    "n8": {"text": "Bandh! Nothing moves today. Pay ₹40 for a taxi home.", "do": "money", "n": -40},
+    "n9": {"text": "Onion prices double overnight. Pay ₹45.", "do": "money", "n": -45},
+    "n10": {"text": "Tourist season: collect ₹50 for every state you own outright.", "do": "chair_bonus", "n": 50},
+    "n11": {"text": "Bear market on Dalal Street: pay ₹75.", "do": "money", "n": -75},
+    "n15": {"text": "Your building wins 'cleanest in the ward'. Collect ₹25.", "do": "money", "n": 25},
+    "n18": {"text": "Building inspectors are in town: pay ₹25 per house and ₹100 per tower.", "do": "per_building", "house": 25, "tower": 100},
+    "k14": {"text": "Ganpati festival donations: pay ₹20 per house and ₹80 per tower.", "do": "per_building", "house": 20, "tower": 80},
+    "k17": {"text": "An old fixed deposit matures: collect ₹90.", "do": "money", "n": 90},
+    "k18": {"text": "The lift is stuck again. Pay the society ₹40.", "do": "money", "n": -40},
+}
+CLASSIC_DECKS = {d: [{"id": c["id"], **_CLASSIC.get(c["id"], {k: v for k, v in c.items() if k != "id"})} for c in cards] for d, cards in DECKS.items()}
+HOUSES, TOWERS = 32, 12  # all the bank has to sell, in classic rules
+BROKERAGE = 100  # what Dalal Street costs you
+GST_MOST = 200
 DECK_NAMES = {"headline": "Breaking News", "fortune": "Kismat"}
+
+
+def mortgage(price: int) -> int:
+    """What the bank lends on a property: half its price."""
+    return price // 2
+
+
+def interest(price: int) -> int:
+    """A tenth of the mortgage, owed when it's paid off or changes hands."""
+    return -(-mortgage(price) // 10)
 
 
 def client_board() -> dict:
@@ -193,6 +222,7 @@ def client_board() -> dict:
             row["p"] = s["price"]
             row["sp"] = share_price(s["price"])
             row["bb"] = bank_buyback(s["price"])
+            row["m"], row["mi"] = mortgage(s["price"]), interest(s["price"])
         if s["kind"] == "lot":
             base = base_rent(s["price"])
             row["r"] = [base, base * 2] + [base * m for m in LEVEL_MULT[1:]]
@@ -202,4 +232,4 @@ def client_board() -> dict:
         spaces.append(row)
     return {"spaces": spaces, "groups": GROUPS, "metro": list(METRO_RENT), "utility": list(UTILITY_MULT),
             "salary": SALARY, "fine": AUDIT_FINE, "shares": SHARES, "cur": CURRENCY,
-            "audit": AUDIT_SPACE, "decks": DECK_NAMES}
+            "audit": AUDIT_SPACE, "decks": DECK_NAMES, "brokerage": BROKERAGE, "gst": GST_MOST}

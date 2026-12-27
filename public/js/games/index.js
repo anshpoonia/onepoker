@@ -14,6 +14,9 @@ import * as getaway from './getaway.js';
 import * as tycoon from './tycoon.js';
 import * as sovereign from './sovereign.js';
 import * as karts from './karts.js';
+import * as marshal from './marshal.js';
+import * as colossus from './colossus.js';
+import * as cairn from './cairn.js';
 
-export const GAMES = [karts, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff];
+export const GAMES = [karts, cairn, colossus, marshal, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff];
 export const byId = Object.fromEntries(GAMES.map((g) => [g.meta.id, g]));

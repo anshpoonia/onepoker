@@ -10,6 +10,7 @@ from tests.fakes import FakeClock
 
 
 def make(n=3, **settings):
+    settings.setdefault("rules", 1)  # company rules, unless a test says otherwise
     clock = FakeClock()
     r = Room("TYCO", Room.clean_settings(settings), clock=clock, scheduler=clock, rng=random.Random(4))
     events = []
@@ -78,6 +79,55 @@ class Auctions(unittest.TestCase):
         self.assertIsNotNone(m.auction)
         r.set_paused(ps[0].id, False)
         self.assertAlmostEqual(r.auction_deadline - clock(), room_mod.BLIND_SECONDS - 5, places=3)
+
+
+class Classic(unittest.TestCase):
+    def test_it_is_what_you_get(self):
+        r, clock, ps, _ = make(3, rules=0, turn_seconds=0)
+        self.assertEqual(Room.clean_settings({})["rules"], 0)
+        self.assertTrue(r.match.classic and r.view_for(ps[0].id)["match"]["classic"])
+        self.assertTrue(to_buy(r))
+        r.dispatch(r.match.current, "decline", {})  # there's only one kind of auction
+        self.assertEqual(r.match.auction["mode"], "open")
+
+    def test_mortgage_and_back(self):
+        r, clock, ps, _ = make(2, rules=0, turn_seconds=0)
+        m = r.match
+        pid = m.current
+        m.props["6"] = {"shares": {pid: SHARES}, "level": 0, "ctrl": pid}
+        cash = m.players[pid]["cash"]
+        r.dispatch(pid, "mortgage", {"space": 6})
+        self.assertEqual(m.players[pid]["cash"], cash + 110)
+        for t in ("float", "sellbank", "buybank"):
+            with self.assertRaises(GameError):
+                r.dispatch(pid, t, {"space": 6, "count": 1, "mode": "open"})
+        r.dispatch(pid, "redeem", {"space": 6})
+        self.assertEqual(m.players[pid]["cash"], cash - 11)
+
+    def test_a_leaver_is_sold_up_lot_by_lot(self):
+        r, clock, ps, _ = make(3, rules=0, turn_seconds=20)
+        m = r.match
+        gone, other = ps[2].id, ps[0].id
+        for i in ("5", "9"):
+            m.props[i] = {"shares": {gone: SHARES}, "level": 0, "ctrl": gone}
+        r.leave(gone)
+        self.assertEqual((m.auction["prop"], m.estate), (5, [9]))
+        r.dispatch(other, "bid", {"amount": 30})
+        clock.advance(room_mod.OPEN_START + 1)
+        self.assertEqual((m.owner(5), m.auction["prop"]), (other, 9))
+        clock.advance(room_mod.OPEN_START + 1)
+        self.assertIsNone(m.prop(9))
+        seq = m.seq
+        clock.advance(120)
+        self.assertGreater(m.seq, seq)
+
+    def test_away_players_dont_stop_a_whole_game(self):
+        r, clock, ps, _ = make(3, rules=0, turn_seconds=5, rounds=6)
+        for _ in range(4000):
+            if r.status == "over":
+                break
+            clock.advance(1)
+        self.assertEqual(r.status, "over")
 
 
 class Commands(unittest.TestCase):

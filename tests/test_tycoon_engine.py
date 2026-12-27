@@ -3,7 +3,7 @@ import random
 import unittest
 
 from games.tycoon import bot
-from games.tycoon.board import (AUDIT_FINE, AUDIT_SPACE, LEVEL_MULT, MARKET_SPACE, METRO_RENT, SALARY, SHARES,
+from games.tycoon.board import (AUDIT_FINE, AUDIT_SPACE, CLASSIC_DECKS, DECKS, GROUP_LOTS, LEVEL_MULT, MARKET_SPACE, METRO_RENT, SALARY, SHARES,
                                 SPACES, START_CASH, bank_buyback, base_rent, build_cost, share_price, space_index)
 from games.tycoon.engine import BANK, Game, TycoonError
 
@@ -439,9 +439,225 @@ class Fuzz(unittest.TestCase):
                 self.assertTrue(g.winners or len(g.active()) == 0)
 
 
+class Classic(unittest.TestCase):
+    """The rules everyone knows: whole properties, full sets, mortgages, even building."""
+
+    def setUp(self):
+        self.g = new(3, classic=True)
+        self.g.turn = 0
+        self.g.log.clear()
+
+    def give(self, pid, *idx, level=0):
+        for i in idx:
+            own(self.g, i, {pid: SHARES}, level)
+
+    def cash(self, pid="p0"):
+        return self.g.players[pid]["cash"]
+
+    def test_a_full_set_doubles_the_rent(self):
+        g = self.g
+        self.give("p0", SPICE, COPPER)
+        self.give("p1", SILK)
+        self.assertIsNone(g.chair(1))
+        self.assertEqual(g.rent(SPICE, 7), base_rent(P(SPICE)))
+        self.give("p0", SILK)
+        self.assertEqual((g.chair(1), g.rent(SPICE, 7)), ("p0", 2 * base_rent(P(SPICE))))
+        g.mortgage("p0", SILK)
+        self.assertEqual((g.rent(SILK, 7), g.rent(SPICE, 7)), (0, 2 * base_rent(P(SPICE))))
+
+    def test_building_evenly(self):
+        g = self.g
+        self.give("p0", SPICE, COPPER)
+        with self.assertRaises(TycoonError):
+            g.build("p0", SPICE)
+        self.give("p0", SILK)
+        g.build("p0", SPICE)
+        with self.assertRaises(TycoonError):
+            g.build("p0", SPICE)  # the others first
+        g.build("p0", COPPER)
+        g.build("p0", SILK)
+        g.build("p0", SPICE)
+        with self.assertRaises(TycoonError):
+            g.demolish("p0", COPPER)  # and down the same way
+        g.demolish("p0", SPICE)
+        self.assertEqual([g.prop(i)["level"] for i in (SPICE, COPPER, SILK)], [1, 1, 1])
+        for bad in (lambda: g.mortgage("p0", SILK), lambda: g.propose("p0", "p1", {"shares": {str(SILK): SHARES}}, {})):
+            with self.assertRaises(TycoonError):
+                bad()
+
+    def test_no_building_with_a_mortgage_in_the_set(self):
+        g = self.g
+        self.give("p0", ROPE, FISH)
+        g.mortgage("p0", ROPE)
+        with self.assertRaises(TycoonError):
+            g.build("p0", FISH)
+
+    def test_the_bank_runs_out(self):
+        g = self.g
+        self.give("p1", *[i for k in (2, 3) for i in GROUP_LOTS[k]], level=4)
+        self.give("p1", *GROUP_LOTS[4][:2], level=4)
+        self.assertEqual(g.bank_stock(), (0, 12))
+        self.give("p0", ROPE, FISH)
+        with self.assertRaises(TycoonError):
+            g.build("p0", ROPE)
+        self.give("p0", ROPE, FISH, level=5)
+        before = self.cash()
+        g.demolish("p0", ROPE)  # no houses to swap for the tower: all of it goes
+        self.assertEqual((g.prop(ROPE)["level"], self.cash()), (0, before + 5 * (build_cost(P(ROPE)) // 2)))
+
+    def test_mortgages(self):
+        g = self.g
+        self.give("p0", RED)
+        g.mortgage("p0", RED)
+        self.assertEqual(self.cash(), START_CASH + 110)
+        self.assertEqual(g.net_worth("p0"), START_CASH + P(RED))
+        for bad in (lambda: g.mortgage("p0", RED), lambda: g.redeem("p1", RED), lambda: g.mortgage("p0", BLUE)):
+            with self.assertRaises(TycoonError):
+                bad()
+        g.turn = 1
+        g.players["p1"]["pos"] = RED - 3
+        g.roll("p1", Dice([1, 2]))
+        self.assertEqual(self.cash("p1"), START_CASH)  # no rent on a mortgage
+        g.turn, g.phase = 0, "roll"
+        g.redeem("p0", RED)
+        self.assertEqual(self.cash(), START_CASH - 11)
+
+    def test_trading_a_mortgage_costs_the_interest(self):
+        g = self.g
+        self.give("p0", RED)
+        g.mortgage("p0", RED)
+        with self.assertRaises(TycoonError):
+            g.propose("p0", "p1", {"shares": {str(RED): 4}}, {"cash": 50})
+        t = g.propose("p0", "p1", {"shares": {str(RED): SHARES}}, {"cash": 50})
+        g.players["p1"]["cash"] = 55
+        with self.assertRaises(TycoonError):
+            g.respond("p1", t["id"], True)
+        g.players["p1"]["cash"] = 61
+        g.respond("p1", t["id"], True)
+        self.assertEqual((self.cash("p1"), g.owner(RED), g.prop(RED)["mortgaged"]), (0, "p1", True))
+
+    def test_no_shares_anywhere(self):
+        g = self.g
+        self.give("p0", RED)
+        for bad in (lambda: g.float_shares("p0", RED, 3, "open"), lambda: g.sell_to_bank("p0", RED, 3), lambda: g.buy_from_bank("p0", RED, 1)):
+            with self.assertRaises(TycoonError):
+                bad()
+        text = " ".join(c["text"] for cs in CLASSIC_DECKS.values() for c in cs).lower()
+        for word in ("share", "chair", "sebi"):
+            self.assertNotIn(word, text)
+        self.assertEqual({d: [c["id"] for c in cs] for d, cs in CLASSIC_DECKS.items()}, {d: [c["id"] for c in cs] for d, cs in DECKS.items()})
+        with self.assertRaises(TycoonError):
+            new().mortgage("p0", RED)
+
+    def test_spaces(self):
+        for start, roll, cost in ((21, [1, 3], 100), (0, [1, 3], 150), (16, [1, 3], 0)):
+            g = new(2, classic=True)
+            g.turn = 0
+            g.players["p0"]["pos"] = start
+            g.roll("p0", Dice(roll))
+            self.assertEqual((g.players["p0"]["cash"], g.market), (START_CASH - cost, False))
+        g = new(2, classic=True, cash=9000)
+        g.turn = 0
+        g.roll("p0", Dice([1, 3]))
+        self.assertEqual(g.players["p0"]["cash"], 8800)  # never more than 200
+
+    def test_bankrupt_by_a_player(self):
+        g = self.g
+        self.give("p1", SPICE, COPPER, SILK, level=5)
+        self.give("p0", ROPE, FISH, level=1)
+        self.give("p0", RED)
+        g.prop(RED)["mortgaged"] = True
+        g.players["p0"]["cash"] = 10
+        g.roll("p0", Dice([2, 3]))
+        g.go_bankrupt("p0")
+        half = build_cost(P(ROPE)) // 2 + build_cost(P(FISH)) // 2
+        self.assertEqual((g.owner(ROPE), g.prop(ROPE)["level"], g.owner(RED), g.prop(RED)["mortgaged"]), ("p1", 0, "p1", True))
+        self.assertEqual(self.cash("p1"), START_CASH + 10 + half - 11)
+        self.assertIsNone(g.auction)
+
+    def test_bankrupt_by_the_bank(self):
+        g = self.g
+        self.give("p0", RED, POWER)
+        g.players["p0"]["cash"] = 5
+        g.players["p0"]["pos"] = 21
+        g.roll("p0", Dice([1, 3]))
+        self.assertEqual(g.phase, "debt")
+        g.go_bankrupt("p0")
+        self.assertEqual((g.auction["prop"], g.estate, g.auction["eligible"]), (RED, [POWER], ["p1", "p2"]))
+        g.bid("p1", 40)
+        g.close_auction(random.Random(0))
+        self.assertEqual((g.owner(RED), g.auction["prop"]), ("p1", POWER))
+        g.close_auction(random.Random(0))
+        self.assertEqual((g.prop(POWER), g.auction, g.current, g.phase), (None, None, "p1", "roll"))
+
+    def test_raising_money_automatically(self):
+        g = self.g
+        self.give("p0", ROPE, FISH, level=2)
+        self.give("p0", RED)
+        g.players["p0"]["cash"] = 0
+        g._liquidate("p0", 100)
+        self.assertGreaterEqual(self.cash(), 100)
+        self.assertFalse(g.prop(RED).get("mortgaged"))
+        g._liquidate("p0", 200)
+        self.assertTrue(g.prop(RED)["mortgaged"])
+
+    def test_whole_games(self):
+        """Robot players to the end: every house, city and rupee accounted for, and somebody always wins."""
+        ended = 0
+        for trial in range(30):
+            rng = random.Random(trial)
+            ids = [f"p{i}" for i in range(rng.randint(2, 6))]
+            g = Game.start(ids, rng=rng, classic=True)
+            tight = False  # has the bank ever run low? Then a tower may have had to come down all at once
+            for _ in range(7000):
+                if g.phase == "over":
+                    break
+                if g.auction:
+                    for pid in list(g.auction["eligible"]):
+                        b = bot.bid_for(g, pid, rng)
+                        try:
+                            g.bid(pid, b) if b is not None else g.fold_bid(pid)
+                        except TycoonError:
+                            pass
+                    g.close_auction(rng)
+                elif rng.random() < 0.002 and len(g.active()) > 2:
+                    g.remove(rng.choice(g.active()))
+                else:
+                    if rng.random() < 0.06:
+                        pid = rng.choice(g.active())
+                        t = bot.pick_trade(g, pid, rng)
+                        if t:
+                            try:
+                                g.respond(t[0], g.propose(pid, *t)["id"], bot.judge_trade(g, t[0], g.trades[-1]))
+                            except TycoonError:
+                                g.trades.clear()
+                    g.auto_move(rng) if rng.random() < 0.05 else bot.act(g, rng)
+                houses, towers = g.bank_stock()
+                self.assertTrue(houses >= 0 and towers >= 0)
+                tight |= houses < 6
+                for lots in GROUP_LOTS.values():
+                    levels = [g.prop(i)["level"] for i in lots if g.prop(i)]
+                    if any(levels):
+                        self.assertTrue(len(levels) == len(lots) and (tight or max(levels) - min(levels) <= 1), levels)
+                        self.assertFalse(any(g.prop(i).get("mortgaged") for i in lots))
+                for pr in g.props.values():
+                    self.assertEqual(list(pr["shares"].values()), [SHARES])
+                    self.assertNotIn(BANK, pr["shares"])
+                for p in g.players.values():
+                    if not p["bankrupt"] and not (g.phase == "debt" and p["id"] == g.current):
+                        self.assertGreaterEqual(p["cash"], 0)
+                if rng.random() < 0.02:
+                    h = Game.from_dict(json.loads(json.dumps(g.to_dict())))
+                    self.assertEqual(h.view("p0"), g.view("p0"))
+            ended += g.phase == "over"
+            if g.phase == "over":
+                self.assertEqual(len(g.winners), 1)
+        self.assertGreaterEqual(ended, 24)  # a few drag on, as they do
+
+
 class IndiaEdition(unittest.TestCase):
     def test_board(self):
-        from games.tycoon.board import DECKS, GROUP_LOTS, GROUPS, METROS, N_SPACES, UTILITIES
+        from games.tycoon.board import GROUPS, METROS, N_SPACES, UTILITIES
         self.assertEqual(N_SPACES, 40)
         self.assertEqual(len(GROUPS), 8)
         self.assertEqual(sum(len(v) for v in GROUP_LOTS.values()), 22)
@@ -460,8 +676,7 @@ class IndiaEdition(unittest.TestCase):
                 self.assertLess(c["to"], N_SPACES)
 
     def test_every_card_runs(self):
-        from games.tycoon.board import DECKS
-        for card in DECKS["headline"] + DECKS["fortune"]:
+        for card in DECKS["headline"] + DECKS["fortune"] + CLASSIC_DECKS["headline"] + CLASSIC_DECKS["fortune"]:
             g = new()
             own(g, SPICE, {"p0": 6, "p1": 4}, level=2)
             own(g, COPPER, {"p0": SHARES})

@@ -625,7 +625,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tycoon_sealed_bids_and_private_offers(self):
         host = await self.client()
-        await host.send(t="create", game="tycoon", name="Host", settings={"turn_seconds": 0})
+        await host.send(t="create", game="tycoon", name="Host", settings={"turn_seconds": 0, "rules": 1})
         await host.wait(lambda c: c.joined and c.state)
         guest = await self.client()
         await guest.send(t="join", room=host.joined["room"], name="Guest")
@@ -697,7 +697,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await host.send(t="lock", plan=[], round=gm["round"])
         for c in (host, guest):
             await c.wait(lambda c: c.state["match"]["phase"] == "reveal", timeout=6)
-            self.assertEqual(c.state["match"]["report"]["raise"][0], [me, home, "bastion"])
+            self.assertIn([me, home, "bastion"], c.state["match"]["report"]["raise"])  # who moves first is random
         for c in (host, guest):
             await c.send(t="seen", round=c.state["match"]["round"])
         await host.wait(lambda c: c.state["match"]["phase"] == "plan" and c.state["match"]["round_no"] == 2, timeout=5)
@@ -751,6 +751,156 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(beat.cancel)
         await host.wait(lambda c: any(e[0] == "o" and set(e[1]) == {host.joined["pid"]} for m in c.msgs if m.get("type") == "karts" for e in m["ev"]), timeout=8)
 
+    async def test_a_war_over_the_wire_keeps_missions_and_cards_secret(self):
+        from games.marshal import room as mr
+        pace, mr.PACE = mr.PACE, {k: 0.02 for k in mr.PACE}  # robots in a hurry
+        self.addCleanup(setattr, mr, "PACE", pace)
+        host = await self.client()
+        await host.send(t="create", game="marshal", name="Host", settings={"goal": 1, "setup": 2, "robots": 2, "turn_seconds": 0, "defence": True})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        await guest.send(t="colour", colour=3)
+        await host.wait(lambda c: guest.joined["pid"] in c.state["room"]["colours"])
+        both = {c.joined["pid"]: c for c in (host, guest)}
+        await host.send(t="start")
+        await asyncio.gather(*(c.wait(lambda c: c.state["match"]) for c in both.values()))
+        self.assertEqual(host.state["room"]["colours"][guest.joined["pid"]], 3)
+        turns = 0
+        while turns < 2:  # each of us plays one turn; the robots play theirs
+            await host.wait(lambda c: c.state["match"]["turn"] in both and c.state["match"]["phase"] == "reinforce", timeout=20)
+            pid = host.state["match"]["turn"]
+            c = both[pid]
+            await c.wait(lambda c: (c.state.get("legal") or {}).get("kind") == "reinforce")
+            m = c.state["match"]
+            home = next(r for r, (o, _) in m["map"].items() if o == pid)
+            await c.send(t="deploy", puts={home: c.state["legal"]["n"]}, seq=m["seq"], round=m["round"])
+            await c.wait(lambda c: c.state["match"]["phase"] != "reinforce")
+            m = c.state["match"]
+            await c.send(t="endturn", seq=m["seq"], round=m["round"])
+            await host.wait(lambda c, k=m["round"]: c.state["match"]["round"] > k)
+            turns += 1
+        for c in both.values():
+            for m in c.msgs:
+                if m["t"] == "state" and m.get("match"):
+                    self.assertNotIn("missions", m["match"])
+                    self.assertIn(m["match"]["mission"]["kind"], ("hunt", "wide", "hold"))
+                    self.assertTrue(all(isinstance(p["cards"], int) for p in m["match"]["players"]))
+        self.assertFalse(host.errors() + guest.errors())
+
+
+    async def test_colossus_over_the_wire_keeps_cards_and_ambitions_secret(self):
+        from games.colossus import room as cr
+        pace, cr.PACE = cr.PACE, {k: 0.02 for k in cr.PACE}  # robots in a hurry
+        self.addCleanup(setattr, cr, "PACE", pace)
+        host = await self.client()
+        await host.send(t="create", game="colossus", name="Host", settings={"robots": 2, "turn_seconds": 0})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        await guest.send(t="people", people="wind")
+        await host.wait(lambda c: guest.joined["pid"] in c.state["room"]["picks"])
+        both = {c.joined["pid"]: c for c in (host, guest)}
+        await host.send(t="start")
+        await asyncio.gather(*(c.wait(lambda c: c.state["match"]) for c in both.values()))
+        self.assertEqual(next(p["people"] for p in host.state["match"]["players"] if p["id"] == guest.joined["pid"]), "wind")
+        for _ in range(6):  # three turns each; the robots play theirs
+            await host.wait(lambda c: c.state["match"]["turn"] in both and c.state["match"]["phase"] == "pick", timeout=20)
+            m = host.state["match"]
+            mine, other = both[m["turn"]], next(c for p, c in both.items() if p != m["turn"])
+            await mine.wait(lambda c, k=m["seq"]: c.state["match"]["seq"] >= k and (c.state.get("legal") or {}).get("kind") == "pick")
+            self.assertIsNone(other.state.get("legal"))
+            col = mine.state["legal"]["cols"][0]
+            was = len(other.errors())
+            await other.send(t="rest", col=col, seq=m["seq"], round=m["round"])  # not their turn
+            await other.wait(lambda c, k=was: len(c.errors()) > k)
+            await mine.send(t="rest", col=col, seq=m["seq"], round=m["round"])
+            await host.wait(lambda c, k=m["round"]: c.state["match"]["round"] > k)
+        # leaving in the middle of your own turn hands it to a robot at once
+        while True:
+            await host.wait(lambda c: c.state["match"]["turn"] in both and c.state["match"]["phase"] == "pick", timeout=20)
+            m = host.state["match"]
+            if m["turn"] == guest.joined["pid"]:
+                break
+            await host.send(t="rest", col=host.state["legal"]["cols"][0], seq=m["seq"], round=m["round"])
+            await host.wait(lambda c, k=m["round"]: c.state["match"]["round"] > k)
+        k = m["round"]
+        await guest.send(t="leave")
+        await host.wait(lambda c: c.state["match"]["round"] > k, timeout=20)
+        for c in both.values():
+            states = [m for m in c.msgs if m["t"] == "state" and m.get("match")]
+            self.assertGreater(len(states), 10)
+            for s in states:
+                m = s["match"]
+                self.assertFalse({"discard", "encounters", "ambitions"} & set(m))
+                self.assertTrue(isinstance(m["deck"], int) and isinstance(m["blueprints"], int))
+                for p in m["players"]:
+                    self.assertIsInstance(p["cards"], int)
+                    self.assertNotIn("hand", p)
+                    self.assertEqual("ambitions" in p, p["id"] == s["me"], "an ambition got out")
+
+    async def test_cairn_over_the_wire_keeps_hands_and_decks_secret(self):
+        from games.cairn import room as fr
+        pace, fr.PACE = fr.PACE, {k: 0.01 for k in fr.PACE}  # robots in a hurry
+        self.addCleanup(setattr, fr, "PACE", pace)
+        host = await self.client()
+        await host.send(t="create", game="cairn", name="Host", settings={"robots": 1, "turn_seconds": 0})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        await guest.send(t="banner", banner="finch")
+        await host.wait(lambda c: guest.joined["pid"] in c.state["room"]["picks"])
+        both = {c.joined["pid"]: c for c in (host, guest)}
+        await host.send(t="start")
+        await asyncio.gather(*(c.wait(lambda c: c.state["match"]) for c in both.values()))
+        self.assertEqual(next(p["banner"] for p in host.state["match"]["players"] if p["id"] == guest.joined["pid"]), "finch")
+
+        async def turn():
+            await host.wait(lambda c: c.state["match"]["turn"] in both, timeout=20)
+            m = host.state["match"]
+            mine, other = both[m["turn"]], next(c for p, c in both.items() if p != m["turn"])
+            await mine.wait(lambda c, k=m["seq"]: c.state["match"]["seq"] >= k and c.state.get("legal"))
+            return m, mine, other
+        for _ in range(6):
+            m, mine, other = await turn()
+            self.assertIsNone(other.state.get("legal"))
+            was = len(other.errors())
+            await other.send(t="finish", seq=m["seq"], round=m["round"])  # not their turn
+            await other.wait(lambda c, k=was: len(c.errors()) > k)
+            l = mine.state["legal"]
+            card = next((c for c in ("purse", "chain") if l.get("play", {}).get(c) is True), None)
+            if card:  # play a quick card and take it back again
+                await mine.send(t="play", card=card, seq=m["seq"], round=m["round"])
+                await mine.wait(lambda c, k=m["seq"]: c.state["match"]["seq"] > k)
+                now = mine.state["match"]
+                self.assertEqual(mine.state["legal"]["undo"], 1)
+                await mine.send(t="undo", seq=now["seq"], round=now["round"])
+                await mine.wait(lambda c, k=now["seq"]: c.state["match"]["seq"] > k)
+                self.assertEqual(mine.state["match"]["hand"], m["hand"] if mine is host else mine.state["match"]["hand"])
+            now = mine.state["match"]
+            await mine.send(t="finish", seq=now["seq"], round=now["round"])
+            await host.wait(lambda c, k=m["round"]: c.state["match"]["round"] > k)
+        # leaving in the middle of your own turn hands it to a robot at once
+        while True:
+            m, mine, other = await turn()
+            if mine is guest:
+                break
+            await mine.send(t="finish", seq=m["seq"], round=m["round"])
+            await host.wait(lambda c, k=m["round"]: c.state["match"]["round"] > k)
+        await guest.send(t="leave")
+        await host.wait(lambda c, k=m["seq"]: c.state["match"]["seq"] > k + 1, timeout=20)
+        for c in both.values():
+            states = [m for m in c.msgs if m["t"] == "state" and m.get("match")]
+            self.assertGreater(len(states), 10)
+            for s in states:
+                text = json.dumps(s)
+                self.assertFalse(any(k in text for k in ("gear_deck", "relic_deck", "crew_deck", "ledge_deck", "gorge_deck", "warden_deck")))
+                for p in s["match"]["players"]:
+                    self.assertFalse({"hand", "pile"} & set(p))
+                    self.assertTrue(isinstance(p["cards"], int) and isinstance(p["deck"], int))
 
 if __name__ == "__main__":
     unittest.main()

@@ -386,6 +386,7 @@ class BaseRoom:
         p = self._player(pid)
         if not self.on_leave(p, kicked=False):
             self._remove(p)
+        self._sync_timers()  # only now that they're gone does a robot see it's up
         self._changed()
 
     def kick(self, pid, target) -> None:

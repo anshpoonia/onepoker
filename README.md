@@ -1,4 +1,4 @@
-# 🏎️♠🂡👑🏙️🎲🃏🔪✏️🚨 Felt — game night with friends
+# 🎖️🏎️♠🂡👑🏙️🎲🃏🔪✏️🚨 Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
@@ -10,6 +10,18 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
   together for more. Drift boosts, slipstreams, three circuits, and a chip battle on a
   turning roulette wheel. Keyboard, phone or gamepad.
   **[How to play House of Karts →](docs/karts.md)**
+- **Cairn**: a lost city high in the mountains, and five days before the pass closes. Build a deck
+  of gear and relics, send scouts into the ruins, settle whatever guards them, and carry a lamp
+  and a log to the gate at the bottom of the stair. A 3D city in the mist, undo, robots and
+  save files. **[How to play Cairn →](docs/cairn.md)**
+- **Colossus**: six rival nations, one broken valley, and a fallen war machine in the middle of it. A big engine-building strategy game: four columns, each with a top action and a
+  bottom one, goods that lie on the map for the taking, secret battles, strangers with
+  stories, and a fallen giant in the middle. Six nations, six boards, a 3D map, robots and
+  save files. **[How to play Colossus →](docs/colossus.md)**
+- **Marshal**: world conquest the classic way, on a 3D world map of its own. Claim 42
+  territories, raise armies, roll the dice, hold continents and cash in cards. Play for
+  the whole world, a secret mission or every capital, with 1–6 people and up to 5 robots.
+  **[How to play Marshal →](docs/marshal.md)**
 - **Sovereign**: an original strategy game where the map is a clock. Worlds circle a dying
   star in 3D, and you score when yours line up. Every round everyone secretly picks two
   of five commands, then the whole table's plans play out at once. The future sky is
@@ -20,12 +32,10 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
   double the small blind) and heads-up rules, min-raise and short all-in rules, side
   pots, split pots, showdown order with mucking, rebuys, rising blinds. A **Hands** tab
   shows how hands rank and highlights the one you have now.
-- **Tycoon: India edition**: a property-trading game for 2–8 players with a
-  stock-market twist. Buy cities from Margao to Mumbai. Every city is 10 shares, rent
-  is paid out like a dividend, and a state's majority holder is its Chair (the only one
-  who can build). Pass on a property and it goes to an
-  open or blind auction (your choice). Float your own shares, sell to the bank, or trade
-  anything down to a single share. **[How to play Tycoon →](docs/tycoon.md)**
+- **Tycoon: India edition**: a property-trading game for 2–8 players. Buy cities from Margao
+  to Mumbai, collect whole states, build, mortgage, trade, and be the last one standing. Classic
+  rules by default. Or switch on company shares, where every city is split into 10 shares and
+  rent is paid out like a dividend. **[How to play Tycoon →](docs/tycoon.md)**
 - **Blackjack**: everyone plays against the house. The host picks a 1, 2, 4, 6 or
   8-deck shoe and how deep it's dealt, so card counting really works. Blackjack pays
   3:2, with insurance, doubles, splits and optional surrender.
@@ -181,6 +191,73 @@ Full guide: **[docs/karts.md](docs/karts.md)**.
 **Keys:** arrows or `WASD` drive · `Shift` drift · `Space` play your cards · `1`–`3` pick one ·
 `C` look back · `R` back on the road · `F` full screen · `Tab` watch someone else.
 
+### Cairn
+
+Full guide: **[docs/cairn.md](docs/cairn.md)**.
+
+- **One action a turn**, and as many quick things as you like. When you can't or won't do any
+  more, finish for the day. There are five days.
+- **Every card does two jobs.** Play it for what it says, or put it down for the travel symbols
+  in its corner. The game suggests the cards you'll miss least.
+- **Find new places** for a mask, a good haul and trouble: a scout still standing beside a
+  warden at nightfall catches a chill, a card worth −1 that clogs your deck.
+- **Every night** relics replace gear on the traders' wagon, and what you used goes under your deck.
+- **The stair is a race.** Your lamp leads and your log follows, bringing crew. The first lamps
+  through the gate score extra.
+- **Undo** anything on your own turn, unless it turned over something hidden.
+- **Robots** in three strengths fill the table or take over for anyone who leaves. They never see
+  your cards or the decks. The host can save a game to a file and carry on another day.
+- **Light on the server.** A robot's move takes about a quarter of a thousandth of a second (at
+  worst about a hundredth), and an update in a four-player game is about 4 KB. The browser draws
+  the city, and only when something moves.
+
+**Keys:** `1`–`9` pick a card · `Enter` confirm · `E` end turn · `U` undo · `C` `W` `S` city, wagon,
+stair · `Esc` close.
+
+### Colossus
+
+Full guide: **[docs/colossus.md](docs/colossus.md)**.
+
+- **Pick a column, never the same one twice running.** Do its top action (march, drill, barter,
+  work), then pay goods for the one underneath (refit, raise, build, enlist). Every board pairs
+  them differently.
+- **Everything is out in the open.** Workers and goods stay on the map until you spend them, and
+  whoever takes the territory takes the goods. Only cards and ambitions are secret.
+- **Walkers change the rules.** Each of your four teaches your leader and every walker something:
+  fording rivers, longer strides, and two talents only your people have.
+- **Neighbours matter.** A recruit pays you whenever you or the people beside you take their action.
+- **Battles are a bluff.** Both sides dial might in secret and add cards. Both pay, and ties go to
+  the attacker.
+- **The sixth star ends it on the spot**, and favour decides what everything is worth.
+- **Robots** in three strengths fill the table or take over for anyone who leaves. They never see
+  your cards or ambitions. The host can save a game to a file and carry on another day.
+- **Light on the server.** A robot's move takes about half a thousandth of a second (at worst a
+  fiftieth), and an update in a six-player game is about 4 KB. The browser draws the map, and
+  only when something moves.
+
+**Keys:** `1`–`5` pick a column · `Enter` confirm · `E` finish marching, end turn · `Esc` back.
+
+### Marshal
+
+Full guide: **[docs/marshal.md](docs/marshal.md)**.
+
+- **The rules you know.** Claim or deal the map; reinforce, attack, fortify; three dice against
+  two, ties to the defender; continent bonuses; card sets worth 4, 6, 8, 10, 12, 15 and up; a
+  beaten player's cards. Two people get a neutral third army.
+- **Three ways to win:** the whole world, secret missions, or everyone's capital. An optional
+  round limit.
+- **House rules** the host can switch: sets with fixed values, fortifying along a chain,
+  defenders choosing their dice, placing 3 or 5 armies at a time.
+- **Helpful, not bossy.** Your exact chance of taking a territory before you roll, one button to
+  roll to the end, and a view of who is close to holding each continent.
+- **Robots** in three strengths fill the table or take over for anyone who leaves, and a friend
+  who's watching can take over from them. They never see your cards or your mission.
+- **Light on the server.** A robot's move takes a few thousandths of a second at worst, and
+  a full six-army war is about 3 KB per update. The map, pieces and dice are drawn by the browser.
+
+**Keys:** `Enter` confirm · `1`–`3` dice · `A` all in · `E` stop, end turn · `Esc` undo ·
+`C` colour by continent · `+`/`-` zoom.
+
 ### Sovereign
 
 Full guide: **[docs/sovereign.md](docs/sovereign.md)**.
@@ -208,24 +285,16 @@ Full guide: **[docs/sovereign.md](docs/sovereign.md)**.
 Full guide: **[docs/tycoon.md](docs/tycoon.md)**.
 
 - Roll and move around a 40-space board of India: 22 cities in 8 states (Goa to
-  Maharashtra), 4 railway stations (Howrah Junction, Chennai Central, Old Delhi
-  Junction, CST Mumbai), Power Grid and Jal Board, and Payday (₹200).
-- Two 18-card decks: **Kismat** (your own luck) and **Breaking News** (markets and the
-  nation, including share cards such as a Sensex rally, a Dalal Street bear market and a
-  SEBI inquiry).
-- Special spaces: **Dalal Street** (₹2 dividend per share you hold), the **GST Office**,
-  **Sunday Bazaar** (bank shares at half price), **Audit**, and the **Income Tax Raid**.
-- Land on something unowned: **buy it** (all 10 shares), or send it to an **open** or
-  **blind** auction (you choose; you can bid too).
-- **Shares:** rent is split among shareholders. Most shares = control (★). Over half a
-  state's shares (with every city owned) = **Chair** (♛): double base rent, and the
-  only one who can build houses and towers.
-- **Raise money:** float shares at auction (they always sell to the top bid), sell
-  shares to the bank at half value (anyone can buy them back at full price, half at
-  Sunday Bazaar), sell buildings, or trade. Deals can include cash, any shares and Audit
-  passes, can be proposed any time, and can be countered.
-- Can't pay? Raise the money or go bankrupt; your shares go to your creditor. The game
-  ends at the round limit (highest net worth wins) or when one tycoon is left.
+  Maharashtra), 4 railway stations, Power Grid and Jal Board, and Payday (₹200).
+- Two 18-card decks: **Kismat** (your own luck) and **Breaking News** (markets and the nation).
+- **Classic rules** (the default): buy what you land on, or pass and it's auctioned. Own every
+  city in a state for double rent, and build there evenly, while the bank's 32 houses and 12
+  towers last. Mortgage for half the price. Trade whole properties any time. A bankrupt player's
+  cities go to whoever they owed, or to auction. The last tycoon standing wins.
+- **Company shares** (the other set of rules): every property is 10 shares and rent is split among
+  the shareholders. Over half a state's shares makes you its **Chair** (♛), the only one who can
+  build there. Float shares in open or blind auctions, sell them to the bank, or trade them.
+- The host can set a round limit with either. Then the highest net worth wins.
 
 **Keys:** `R`/`Space` roll · `B` buy · `E` end turn · `Esc` close a panel.
 
@@ -420,21 +489,27 @@ games/
   inkling/             word bank, drawing/guessing engine, InklingRoom (ink stream, hints)
   karts/               kart race referee (gates, cards, hits, chips, points), KartsRoom (start signal, position relay, who drives what)
   getaway/             heist engine (shares, shared alarm, sealed buildings), GetawayRoom
+  cairn/               the lost city and its two stairs, cards and crew, step-by-step engine with undo, robots, save files, the browser's copy of the tables (export), CairnRoom
+  colossus/            the valley, rules tables, column-by-column engine, robots, save files, the browser's copy of the tables (export), ColossusRoom
+  marshal/             the world (42 territories), conquest engine, robots, the map drawing (atlas), MarshalRoom
   sovereign/           the turning sky, rules tables, simultaneous-round engine, AI Houses, save files, SovereignRoom
-  tycoon/              the India board & cards, share-based property engine, robot player, TycoonRoom (auction clock)
+  tycoon/              the India board & cards, the property engine (classic and company-share rules), test robot, TycoonRoom (auction clock)
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (karts, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
+  js/games/            one module per game (karts, cairn, colossus, marshal, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
   js/games/sovereign/  its 3D sky (scene, shaders), 2D fallback, icons, and a mirror of the server's sky maths
   js/karts/            House of Karts without the drawing: tracks, driving, robots, races; plus its controls, HUD and flat view
+  js/cairn/            Cairn without the 3D: the generated tables, where things stand, every picture, and what each effect says
+  js/colossus/         Colossus without the 3D: the generated tables, where things go on the map, animals, icons and encounter pictures
+  js/marshal/          Marshal without the drawing: the generated map, card sets, battle odds
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
   js/look.js, stage.js the palettes and the "Simple graphics" switch; opens a 3D view over a game, or leaves it flat
-  js/three/            the 3D views: table pieces (mirror, kit), House of Karts, Mafia's village, Getaway's corridor, Inkling's pencil, home page
+  js/three/            the 3D views: table pieces (mirror, kit), House of Karts, Cairn's city, Colossus's valley, Marshal's world, Mafia's village, Getaway's corridor, Inkling's pencil, home page
   js/vendor/three/     Three.js r180 (MIT licence, included), loaded after the page is already usable
 tests/                 unit, fuzz, chaos and end-to-end tests
-docs/                  how-to-play guides to share with friends (House of Karts, Sovereign, Tycoon, Mafia, Getaway, Inkling)
+docs/                  how-to-play guides to share with friends (House of Karts, Cairn, Colossus, Marshal, Sovereign, Tycoon, Mafia, Getaway, Inkling)
 ```
 
 ### Adding a game
@@ -466,7 +541,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-541 tests, including:
+869 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -483,14 +558,27 @@ python3 -m unittest discover -s tests -t .
   live game ever has the Mafia at parity. Inkling plays random games with people
   joining and leaving mid-turn and checks the word never reaches anyone who hasn't
   guessed it. Getaway plays random heists with people joining and leaving, and checks
-  that choices stay secret until everyone has picked. Tycoon plays bot games (buying,
-  bidding, floating, trading, people leaving) and checks that every property always adds
-  up to exactly 10 shares and nobody's cash goes negative. Sovereign plays random
+  that choices stay secret until everyone has picked. Tycoon plays bot games by both sets
+  of rules (buying, bidding, mortgaging, trading, people leaving) and checks that every property
+  has exactly its 10 shares, building stays even, the bank never lends a house it hasn't got and
+  nobody's cash goes negative. Sovereign plays random
   games at every table size and checks after every round that nobody is knocked out,
   stocks and charges stay in range and a restart changes nothing; that its AI Houses pick
   the same plan when hidden fleets and secret ambitions are changed; and that the
   browser's forecast matches the server's rules exactly. Its save files are tested for
-  round trips into new rooms and refused when edited, damaged, oversized or zip-bombed. Blackjack re-derives
+  round trips into new rooms and refused when edited, damaged, oversized or zip-bombed. Marshal
+  plays whole wars at every table size and with every setting, throwing in thousands of illegal
+  moves, and checks that no army or card ever appears or vanishes, that missions, cards and
+  unrevealed capitals stay secret, that robots choose the same move when hidden cards and
+  missions change, and that the browser's odds, card sets and map match the server's. Cairn
+  accounts for every card, crew member, warden and mask after each move, tries every possible
+  move at dozens of moments to check that exactly the offered ones work, undoes and compares,
+  damages save files at random, and shuffles whatever a robot can't see to check that it
+  doesn't change its mind. Colossus plays whole games
+  at every table size with every nation, checks after every move that every combat card is
+  somewhere, nothing goes past its limit and no two nations share a territory, checks that the
+  moves on offer are exactly the legal ones, saves and reloads at every kind of moment, and checks that robots play the same when hidden cards and
+  ambitions change. Blackjack re-derives
   every payout from the rules (3:2, insurance, doubles, splits, surrender) and checks
   each player's chips to the exact chip.
 - **Chaos tests.** They throw random joins, leaves, kicks, disconnects, timeouts and

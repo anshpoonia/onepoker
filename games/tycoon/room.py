@@ -22,12 +22,14 @@ PRESENCE = 20.0
 _BOARD = client_board()
 
 DEFAULT_SETTINGS = {
-    "rounds": 30,
+    "rules": 0,  # 0 classic · 1 every property is ten shares
+    "rounds": 0,
     "turn_seconds": 60,
     "start_cash": START_CASH,
 }
 
 _SCHEMA = {
+    "rules": (0, 1, "Rules"),
     "rounds": (0, 200, "Round limit"),
     "turn_seconds": (0, 600, "Turn timer"),
     "start_cash": (500, 10_000, "Starting cash"),
@@ -45,7 +47,7 @@ class Room(MatchRoom):
     SETTINGS_SCHEMA = _SCHEMA
     Engine = Game
     ENGINE_ERRORS = (TycoonError,)
-    LEFT_TEXT = "{name} left — their shares go back to the bank"
+    LEFT_TEXT = "{name} left — everything they owned goes back to the bank"
 
     def setup(self) -> None:
         super().setup()
@@ -58,7 +60,7 @@ class Room(MatchRoom):
     def new_match(self, players):
         try:
             g = Game.start([p.id for p in players], rng=self.rng, rounds=self.settings["rounds"],
-                           cash=self.settings["start_cash"])
+                           cash=self.settings["start_cash"], classic=self.settings["rules"] == 0)
         except TycoonError as e:
             raise GameError(str(e)) from None
         g._rng = self.rng
@@ -80,7 +82,7 @@ class Room(MatchRoom):
 
     def started_text(self) -> str:
         r = self.settings["rounds"]
-        return f"{len(self.match.order)} tycoons · " + (f"{r} rounds" if r else "until one is left")
+        return f"{len(self.match.order)} tycoons · {'classic rules' if self.match.classic else 'company rules'} · " + (f"{r} rounds" if r else "until one is left")
 
     def match_winners(self, m) -> list:
         return [p for p in (m.winners if m else []) if p in self.players]
@@ -208,6 +210,14 @@ class Room(MatchRoom):
     def cmd_demolish(self, pid, msg):
         idx = self._space(msg)
         self._do(pid, lambda m: m.demolish(pid, idx))
+
+    def cmd_mortgage(self, pid, msg):
+        idx = self._space(msg)
+        self._do(pid, lambda m: m.mortgage(pid, idx))
+
+    def cmd_redeem(self, pid, msg):
+        idx = self._space(msg)
+        self._do(pid, lambda m: m.redeem(pid, idx))
 
     def cmd_sellbank(self, pid, msg):
         idx, k = self._space(msg), as_int(msg.get("count"), "Shares")

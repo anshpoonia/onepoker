@@ -402,10 +402,19 @@ function renderTop(st) {
 }
 
 // ----------------------------------------------------------------- drawer
+// The log follows new lines unless you scroll up. It has to keep following when the box itself changes
+// height (a taller row of buttons at the start of a game, say), so remember what the reader did last.
+let following = true;
+const follow = () => { const list = $('#log'); if (following && list.clientHeight) list.scrollTop = list.scrollHeight; };
+$('#log').addEventListener('scroll', (e) => {
+  const list = e.currentTarget;
+  if (list.clientHeight) following = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+}, { passive: true });
+new ResizeObserver(follow).observe($('#log'));
+
 function renderDrawer(st) {
   const list = $('#log');
-  if (S.logRoom !== st.room.code) { list.innerHTML = ''; S.lastLogId = 0; S.logRoom = st.room.code; }
-  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  if (S.logRoom !== st.room.code) { list.innerHTML = ''; S.lastLogId = 0; S.logRoom = st.room.code; following = true; }
   let added = 0;
   const fresh = S.lastLogId > 0;
   for (const e of st.log) {
@@ -418,7 +427,7 @@ function renderDrawer(st) {
     }
   }
   while (list.children.length > 400) list.firstElementChild.remove();
-  if (added && nearBottom) list.scrollTop = list.scrollHeight;
+  if (added) follow();
   updateUnread();
 
   const rx = $('#reactions');
@@ -485,10 +494,8 @@ function logEntryHTML(e, st) {
 }
 
 function addLocalLog(text, kind) {
-  const list = $('#log');
-  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-  list.insertAdjacentHTML('beforeend', `<li class="k-${kind}">${esc(text)}</li>`);
-  if (nearBottom) list.scrollTop = list.scrollHeight;
+  $('#log').insertAdjacentHTML('beforeend', `<li class="k-${kind}">${esc(text)}</li>`);
+  follow();
 }
 
 function renderPlayers(st) {
@@ -629,8 +636,8 @@ function selectTab(tab) {
   if (tab === 'log') {
     S.unread = 0;
     updateUnread();
-    const list = $('#log');
-    list.scrollTop = list.scrollHeight;
+    following = true;
+    follow();
   }
 }
 function updateUnread() {

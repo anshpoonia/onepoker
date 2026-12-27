@@ -30,7 +30,7 @@ def district_bonus(g, pid, side) -> int:
             continue
         lots = GROUP_LOTS[sp["group"]]
         mine = sum(g.held(pid, i) for i in lots)
-        need = SHARES * len(lots) // 2 + 1
+        need = SHARES * len(lots) if g.classic else SHARES * len(lots) // 2 + 1
         if mine < need <= mine + k:
             bonus += sp["price"]  # this deal hands them the Chair
     return bonus
@@ -50,8 +50,8 @@ def pick_trade(g, pid, rng):
         if any(g.prop(i) is None for i in lots):
             continue
         mine = sum(g.held(pid, i) for i in lots)
-        need = SHARES * len(lots) // 2 + 1
-        if mine == 0 or mine >= need:
+        need = SHARES * len(lots) if g.classic else SHARES * len(lots) // 2 + 1
+        if mine == 0 or mine >= need or (g.classic and (need - mine > SHARES or g.built_in(gi))):
             continue
         short = need - mine
         for i in lots:
@@ -84,7 +84,9 @@ def act(g, rng) -> None:
         else:
             g.decline(pid, rng.choice(["open", "blind"]))
     elif g.phase == "manage":
-        if p["cash"] < 150 and rng.random() < 0.3:
+        if g.classic:
+            settle_mortgages(g, pid)
+        elif p["cash"] < 150 and rng.random() < 0.3:
             float_some(g, pid, rng)
             if g.auction:
                 return
@@ -96,7 +98,7 @@ def act(g, rng) -> None:
         if p["cash"] >= g.debt["amount"]:
             g.pay_debt(pid, rng)
             return
-        if rng.random() < 0.3 and float_some(g, pid, rng):
+        if not g.classic and rng.random() < 0.3 and float_some(g, pid, rng):
             return
         g._liquidate(pid, g.debt["amount"])
         if p["cash"] >= g.debt["amount"]:
@@ -105,8 +107,22 @@ def act(g, rng) -> None:
             g.go_bankrupt(pid)
 
 
+def settle_mortgages(g, pid) -> None:
+    for key, pr in g.props.items():
+        if pr.get("mortgaged") and g.owner(int(key)) == pid and g.players[pid]["cash"] > 400 + SPACES[int(key)]["price"]:
+            g.redeem(pid, int(key))
+
+
 def try_build(g, pid, rng) -> None:
     p = g.players[pid]
+    if g.classic:
+        for gi, lots in GROUP_LOTS.items():
+            while g.chair(gi) == pid and p["cash"] - build_cost(SPACES[lots[0]]["price"]) > 200:
+                try:
+                    g.build(pid, min(lots, key=lambda i: g.prop(i)["level"]))
+                except TycoonError:
+                    break
+        return
     for gi, lots in GROUP_LOTS.items():
         if g.chair(gi) != pid:
             continue

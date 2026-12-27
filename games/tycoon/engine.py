@@ -1,7 +1,15 @@
-"""Tycoon (India edition): a property-trading game where every property is a company with shares.
+"""Tycoon (India edition): a property-trading game with two sets of rules.
 
 The loop is the classic roll-and-move: buy what you land on (or send it to
-auction), collect rent, build, trade. The twist is ownership:
+auction), collect rent, build, trade, and bankrupt everybody else.
+
+**Classic** (``classic=True``) plays the way everyone knows. A property belongs to one
+player. Own every city in a state and its rent doubles, and you can build there, evenly,
+while the bank's houses last. Mortgage what you own to raise money. When somebody passes on
+a property it's auctioned, and a bankrupt player's cities go to whoever finished them off,
+or under the hammer. In the data a property still has ten shares; they just never part.
+
+**Company rules** split ownership up:
 
 * **Every property is 10 shares.** Buying from the bank gets you all ten.
 * **Rent is a dividend.** Whoever lands pays rent, split among the shareholders
@@ -29,10 +37,10 @@ from __future__ import annotations
 
 import random
 
-from .board import (AUDIT_FINE, AUDIT_SPACE, BOARD_ID, BUYABLE, CURRENCY, DECK_NAMES, DECKS, DIVIDEND_PER_SHARE, GROUP_LOTS, GROUPS, LEVEL_MULT,
-                    MARKET_SPACE, MAX_LEVEL, METRO_RENT, METROS, N_SPACES, PROPS, SALARY, SHARES, SPACES,
-                    START_CASH, TAX_MIN, TAX_RATE, UTILITIES, UTILITY_MULT, bank_buyback, base_rent, build_cost,
-                    share_price)
+from .board import (AUDIT_FINE, AUDIT_SPACE, BOARD_ID, BROKERAGE, BUYABLE, CLASSIC_DECKS, CURRENCY, DECK_NAMES, DECKS, DIVIDEND_PER_SHARE,
+                    GROUP_LOTS, GROUPS, GST_MOST, HOUSES, LEVEL_MULT, MARKET_SPACE, MAX_LEVEL, METRO_RENT, METROS, N_SPACES, PROPS, SALARY,
+                    SHARES, SPACES, START_CASH, TAX_MIN, TAX_RATE, TOWERS, UTILITIES, UTILITY_MULT, bank_buyback, base_rent, build_cost,
+                    interest, mortgage, share_price)
 
 BANK = "bank"
 MAX_OPEN_TRADES = 3
@@ -75,12 +83,14 @@ class Game:
         self.winner: str | None = None
         self.round = 0  # bumps every turn (stale guard)
         self.seq = 0
+        self.classic = False
+        self.estate: list[int] = []  # a bankrupt player's cities, waiting to be auctioned (classic)
         self.log: list[dict] = []
 
     # ------------------------------------------------------------ setup
 
     @classmethod
-    def start(cls, ids, *, rng, rounds: int = 0, cash: int = START_CASH) -> "Game":
+    def start(cls, ids, *, rng, rounds: int = 0, cash: int = START_CASH, classic: bool = False) -> "Game":
         ids = list(ids)
         if not 2 <= len(ids) <= 8:
             raise TycoonError("Tycoon needs 2 to 8 players")
@@ -89,11 +99,19 @@ class Game:
         g.players = {p: {"id": p, "cash": cash, "pos": 0, "audit": False, "tries": 0, "passes": 0,
                          "bankrupt": False} for p in ids}
         g.rounds = rounds
+        g.classic = classic
         for deck, cards in DECKS.items():
             pile = [c["id"] for c in cards]
             rng.shuffle(pile)
             g.decks[deck] = pile
         g._say(f"🇮🇳 Tycoon India is open for business — {money(cash)} each, salary {money(SALARY)}", kind="system")
+        if classic:  # highest roll goes first; ties roll again
+            left = list(ids)
+            while len(left) > 1:
+                rolls = {p: rng.randint(1, 6) + rng.randint(1, 6) for p in left}
+                left = [p for p in left if rolls[p] == max(rolls.values())]
+            g.turn = ids.index(left[0])
+            g._say("rolls highest and goes first", pid=left[0], kind="system")
         return g
 
     # ------------------------------------------------------------ queries
@@ -112,10 +130,26 @@ class Game:
         pr = self.prop(idx)
         return pr["shares"].get(pid, 0) if pr else 0
 
+    def owner(self, idx) -> str | None:
+        """Whose property it is, in classic rules."""
+        pr = self.prop(idx)
+        return next(iter(pr["shares"])) if pr else None
+
+    def bank_stock(self) -> tuple[int, int]:
+        """Houses and towers the bank still has (classic)."""
+        levels = [pr["level"] for pr in self.props.values()]
+        return HOUSES - sum(n for n in levels if n < MAX_LEVEL), TOWERS - levels.count(MAX_LEVEL)
+
+    def built_in(self, group: int) -> bool:
+        return any(self.prop(i) and self.prop(i)["level"] for i in GROUP_LOTS[group])
+
     def chair(self, group: int) -> str | None:
         lots = GROUP_LOTS[group]
         if any(self.prop(i) is None for i in lots):
             return None
+        if self.classic:  # all of it, or nothing
+            owners = {self.owner(i) for i in lots}
+            return owners.pop() if len(owners) == 1 and BANK not in owners else None
         totals: dict[str, int] = {}
         for i in lots:
             for h, n in self.prop(i)["shares"].items():
@@ -129,7 +163,7 @@ class Game:
     def rent(self, idx, dice_total: int) -> int:
         sp = SPACES[idx]
         pr = self.prop(idx)
-        if pr is None:
+        if pr is None or pr.get("mortgaged"):
             return 0
         if sp["kind"] == "lot":
             base = base_rent(sp["price"])
@@ -148,6 +182,8 @@ class Game:
         sp = SPACES[idx]
         pr = self.prop(idx)
         level = pr["level"] if pr else 0
+        if pr and pr.get("mortgaged"):
+            return sp["price"] - mortgage(sp["price"])
         return sp["price"] + (level * build_cost(sp["price"]) if sp["kind"] == "lot" else 0)
 
     def net_worth(self, pid) -> int:
@@ -294,6 +330,8 @@ class Game:
                 self.phase = "buy"
                 return
             rent = self.rent(idx, sum(self.dice))
+            if pr.get("mortgaged") and self.owner(idx) != pid:
+                self._say(f"lands on {sp['name']}: mortgaged, so no rent", pid=pid, kind="system")
             to = self._rent_split(idx, rent, pid)
             if not to:
                 return
@@ -303,6 +341,11 @@ class Game:
                 self._charge(pid, to, f"rent on {sp['name']}")
         elif kind == "card":
             self._draw(pid, sp["deck"], rng, depth)
+        elif kind == "exchange" and self.classic:
+            self._say(f"pays {money(BROKERAGE)} brokerage on Dalal Street", pid=pid, kind="rent")
+            self._charge(pid, {BANK: BROKERAGE}, "brokerage")
+        elif kind == "market" and self.classic:
+            self._say("spends the day at Sunday Bazaar. Nothing to pay", pid=pid, kind="system")
         elif kind == "exchange":
             n = self.shares_of(pid)
             amt = n * DIVIDEND_PER_SHARE
@@ -314,6 +357,8 @@ class Game:
                 self._say("walks down Dalal Street — no shares, no dividend", pid=pid, kind="system")
         elif kind == "tax":
             amt = max(TAX_MIN, int(p["cash"] * TAX_RATE))
+            if self.classic:
+                amt = min(GST_MOST, amt)
             self._say(f"pays {money(amt)} at the GST Office", pid=pid, kind="rent")
             self._charge(pid, {BANK: amt}, "GST")
         elif kind == "market":
@@ -412,6 +457,8 @@ class Game:
 
     def decline(self, pid, mode) -> None:
         self._need_turn(pid, ("buy",))
+        if self.classic:
+            mode = "open"
         if mode not in ("open", "blind"):
             raise TycoonError("Open or blind auction?")
         idx = self.pending_buy
@@ -455,7 +502,7 @@ class Game:
     def _draw(self, pid, deck, rng, depth) -> None:
         pile = self.decks[deck]
         cid = pile.pop(0)
-        card = next(c for c in DECKS[deck] if c["id"] == cid)
+        card = next(c for c in (CLASSIC_DECKS if self.classic else DECKS)[deck] if c["id"] == cid)
         if card["do"] != "pass":
             pile.append(cid)
         self.card_n += 1
@@ -586,8 +633,21 @@ class Game:
 
     def _liquidate(self, pid, need) -> None:
         """Raise cash automatically: tear down buildings in states they chair,
-        then sell shares to the bank, cheapest properties first."""
+        then sell shares to the bank (or mortgage, in classic rules), cheapest properties first."""
         p = self.players[pid]
+        if self.classic:
+            while p["cash"] < need:
+                built = [i for i in PROPS if self.prop(i) and self.owner(i) == pid and self.prop(i)["level"]]
+                if not built:
+                    break
+                self._take_down(pid, max(built, key=lambda i: (self.prop(i)["level"], -SPACES[i]["price"])))
+            for i in sorted(PROPS, key=lambda i: SPACES[i]["price"]):
+                if p["cash"] < need and self.prop(i) and self.owner(i) == pid and not self.prop(i).get("mortgaged"):
+                    self.prop(i)["mortgaged"] = True
+                    p["cash"] += mortgage(SPACES[i]["price"])
+            if p["cash"] >= need:
+                self._say(f"sold buildings and mortgaged property to raise {money(need)}", pid=pid, kind="system")
+            return
         for g in sorted(GROUP_LOTS, key=lambda g: -len(GROUP_LOTS[g])):
             if self.chair(g) != pid:
                 continue
@@ -606,13 +666,23 @@ class Game:
         p = self.players[pid]
         creditors = {h: a for h, a in to.items() if h != BANK and h in self.players and not self.players[h]["bankrupt"]}
         heir = max(creditors, key=lambda h: creditors[h]) if creditors else None
+        if self.classic:  # buildings go back to the bank at half price before anything changes hands
+            for i in PROPS:
+                if self.prop(i) and self.owner(i) == pid and self.prop(i)["level"]:
+                    p["cash"] += self.prop(i)["level"] * (build_cost(SPACES[i]["price"]) // 2)
+                    self.prop(i)["level"] = 0
         if heir:
             self.players[heir]["cash"] += max(0, p["cash"])
             self.players[heir]["passes"] += p["passes"]
         for key in list(self.props):
             n = self.props[key]["shares"].get(pid, 0)
-            if n:
+            if n and self.classic and not heir:
+                self._to_auction(int(key))
+            elif n:
                 self._move_shares(int(key), pid, heir or BANK, n)
+                if heir and self.props[key].get("mortgaged"):  # the new owner owes the interest straight away
+                    h = self.players[heir]
+                    h["cash"] -= min(h["cash"], interest(SPACES[int(key)]["price"]))
         p["cash"] = 0
         p["passes"] = 0
         p["bankrupt"] = True
@@ -627,6 +697,65 @@ class Game:
             self._next_turn()
         else:
             self._check_over()
+        self._next_lot()
+
+    def _to_auction(self, idx) -> None:
+        """A property comes back to the bank with nobody to inherit it: it'll be auctioned."""
+        del self.props[str(idx)]
+        self.estate.append(idx)
+
+    def _next_lot(self) -> None:
+        if self.phase == "over":
+            self.estate = []
+        elif self.estate and self.auction is None:
+            idx = self.estate.pop(0)
+            self._start_auction(idx, SHARES, None, "open", None)
+
+    # ------------------------------------------------------------ mortgages (classic)
+
+    def _own_whole(self, pid, idx) -> dict:
+        if not self.classic:
+            raise TycoonError("There are no mortgages in this game: sell or float shares instead")
+        pr = self._need_prop(idx)
+        if self.owner(idx) != pid:
+            raise TycoonError("That isn't yours")
+        return pr
+
+    def mortgage(self, pid, idx) -> None:
+        p = self._need_turn(pid, ("roll", "buy", "manage", "debt"))
+        pr = self._own_whole(pid, idx)
+        sp = SPACES[idx]
+        if pr.get("mortgaged"):
+            raise TycoonError("That's mortgaged already")
+        if sp["kind"] == "lot" and self.built_in(sp["group"]):
+            raise TycoonError(f"Sell every building in {GROUPS[sp['group']]['name']} first")
+        pr["mortgaged"] = True
+        p["cash"] += mortgage(sp["price"])
+        self._say(f"mortgages {sp['name']} (+{money(mortgage(sp['price']))})", pid=pid, kind="system", space=idx)
+        self._bump()
+
+    def redeem(self, pid, idx) -> None:
+        p = self._need_turn(pid, ("roll", "buy", "manage", "debt"))
+        pr = self._own_whole(pid, idx)
+        if not pr.get("mortgaged"):
+            raise TycoonError("That isn't mortgaged")
+        cost = mortgage(SPACES[idx]["price"]) + interest(SPACES[idx]["price"])
+        if p["cash"] < cost:
+            raise TycoonError(f"Paying it off costs {money(cost)}")
+        p["cash"] -= cost
+        del pr["mortgaged"]
+        self._say(f"pays off the mortgage on {SPACES[idx]['name']} ({money(cost)})", pid=pid, kind="buy", space=idx)
+        self._bump()
+
+    def _take_down(self, pid, idx) -> None:
+        """Sell one building. If the bank has too few houses to swap for a tower, the whole tower goes."""
+        pr = self.prop(idx)
+        half = build_cost(SPACES[idx]["price"]) // 2
+        steps = 1
+        if self.classic and pr["level"] == MAX_LEVEL:
+            steps = 1 + max(0, MAX_LEVEL - 1 - max(0, self.bank_stock()[0]))
+        pr["level"] -= steps
+        self.players[pid]["cash"] += half * steps
 
     # ------------------------------------------------------------ building & the bank
 
@@ -637,9 +766,21 @@ class Game:
         if sp["kind"] != "lot":
             raise TycoonError("You can only build in cities")
         if self.chair(sp["group"]) != pid:
-            raise TycoonError(f"Only the Chair of {GROUPS[sp['group']]['name']} can build — hold over half its shares")
+            raise TycoonError(f"Own every city in {GROUPS[sp['group']]['name']} to build there" if self.classic
+                              else f"Only the Chair of {GROUPS[sp['group']]['name']} can build — hold over half its shares")
         if pr["level"] >= MAX_LEVEL:
             raise TycoonError("There's already a tower here")
+        if self.classic:
+            lots = GROUP_LOTS[sp["group"]]
+            if any(self.prop(i).get("mortgaged") for i in lots):
+                raise TycoonError("Pay off every mortgage in the state first")
+            if pr["level"] > min(self.prop(i)["level"] for i in lots):
+                raise TycoonError("Build evenly: the other cities here need one first")
+            houses, towers = self.bank_stock()
+            if pr["level"] == MAX_LEVEL - 1 and towers < 1:
+                raise TycoonError("The bank has no towers left")
+            if pr["level"] < MAX_LEVEL - 1 and houses < 1:
+                raise TycoonError("The bank has no houses left")
         cost = build_cost(sp["price"])
         if p["cash"] < cost:
             raise TycoonError(f"Building costs {money(cost)}")
@@ -656,15 +797,22 @@ class Game:
         if sp["kind"] != "lot" or pr["level"] == 0:
             raise TycoonError("Nothing built there")
         if self.chair(sp["group"]) != pid:
-            raise TycoonError("Only the state's Chair can sell its buildings")
-        refund = build_cost(sp["price"]) // 2
-        pr["level"] -= 1
-        p["cash"] += refund
+            raise TycoonError("That isn't yours" if self.classic else "Only the state's Chair can sell its buildings")
+        if self.classic and pr["level"] < max(self.prop(i)["level"] for i in GROUP_LOTS[sp["group"]]):
+            raise TycoonError("Sell evenly: start with the most built-up city here")
+        before = p["cash"]
+        self._take_down(pid, idx)
+        refund = p["cash"] - before
         self._say(f"sells a building on {sp['name']} back to the bank (+{money(refund)})", pid=pid, kind="system")
         self._bump()
 
+    def _no_shares(self) -> None:
+        if self.classic:
+            raise TycoonError("Properties aren't split into shares in classic rules")
+
     def sell_to_bank(self, pid, idx, k) -> None:
         p = self._need_turn(pid, ("roll", "buy", "manage", "debt"))
+        self._no_shares()
         self._need_prop(idx)
         k = self._count(k)
         if self.held(pid, idx) < k:
@@ -678,6 +826,7 @@ class Game:
 
     def buy_from_bank(self, pid, idx, k) -> None:
         p = self._need_turn(pid, ("roll", "manage"))
+        self._no_shares()
         self._need_prop(idx)
         k = self._count(k)
         if self.held(BANK, idx) < k:
@@ -699,6 +848,7 @@ class Game:
 
     def float_shares(self, pid, idx, k, mode) -> None:
         self._need_turn(pid, ("roll", "buy", "manage", "debt"))
+        self._no_shares()
         self._need_prop(idx)
         k = self._count(k)
         if self.held(pid, idx) < k:
@@ -715,7 +865,9 @@ class Game:
         what = SPACES[idx]["name"] if k == SHARES and seller is None else \
             f"{k} share{'s' if k != 1 else ''} of {SPACES[idx]['name']}"
         style = "an open" if mode == "open" else "a blind"
-        if seller is None:
+        if by is None:
+            self._say(f"The bank auctions {SPACES[idx]['name']}", kind="system")
+        elif seller is None:
             self._say(f"passes on {SPACES[idx]['name']} — the bank holds {style} auction", pid=by, kind="system")
         else:
             self._say(f"floats {what} in {style} auction", pid=by, kind="system")
@@ -809,6 +961,7 @@ class Game:
                 shown = ", ".join(f"{{{p}}} {money(b)}" for p, b in sorted(a["bids"].items(), key=lambda x: -x[1]) if b)
                 self._say(f"Sealed bids: {shown}", kind="system")
         self._bump()
+        self._next_lot()
 
     # ------------------------------------------------------------ trading
 
@@ -836,6 +989,11 @@ class Game:
             k = self._count(k)
             if self.held(pid, idx) < k:
                 raise TycoonError(f"Not enough shares of {SPACES[idx]['name']}")
+            if self.classic:
+                if k != SHARES:
+                    raise TycoonError("Trade whole properties")
+                if SPACES[idx]["kind"] == "lot" and self.built_in(SPACES[idx]["group"]):
+                    raise TycoonError(f"Sell every building in {GROUPS[SPACES[idx]['group']]['name']} before trading {SPACES[idx]['name']}")
             shares[str(idx)] = k
         return {"cash": cash, "shares": shares, "passes": passes}
 
@@ -887,6 +1045,13 @@ class Game:
         except TycoonError as e:
             raise TycoonError(f"The deal no longer works: {e}") from None
         a, b = t["from"], t["to"]
+        # whoever takes on a mortgaged property owes the bank its interest there and then
+        due = {to: sum(interest(SPACES[int(k)]["price"]) for k in side["shares"] if self.prop(int(k)).get("mortgaged")) for to, side in ((b, give), (a, get))}
+        for who, take, lose in ((a, get, give), (b, give, get)):
+            if self.players[who]["cash"] + take["cash"] - lose["cash"] < due[who]:
+                raise TycoonError(f"{self._who(who)} needs {money(due[who])} for the interest on the mortgages")
+        for who, n in due.items():
+            self.players[who]["cash"] -= n
         for frm, to, side in ((a, b, give), (b, a, get)):
             self.players[frm]["cash"] -= side["cash"]
             self.players[to]["cash"] += side["cash"]
@@ -938,7 +1103,9 @@ class Game:
         p = self.players[pid]
         for key in list(self.props):
             n = self.props[key]["shares"].get(pid, 0)
-            if n:
+            if n and self.classic:
+                self._to_auction(int(key))
+            elif n:
                 self._move_shares(int(key), pid, BANK, n)
         p["bankrupt"] = True
         p["cash"] = 0
@@ -952,6 +1119,7 @@ class Game:
             self._next_turn()
         else:
             self._check_over()
+        self._next_lot()
         self._bump()
         return True
 
@@ -1059,6 +1227,8 @@ class Game:
             idx = int(key)
             props[key] = {"shares": dict(pr["shares"]), "level": pr["level"], "ctrl": pr["ctrl"],
                           "rent": self.rent(idx, 7) if SPACES[idx]["kind"] != "utility" else None}
+            if pr.get("mortgaged"):
+                props[key]["mortgaged"] = True
         auction = None
         if self.auction is not None:
             a = self.auction
@@ -1088,13 +1258,15 @@ class Game:
             "winners": list(self.winners),
             "round": self.round,
             "seq": self.seq,
+            "classic": self.classic,
+            **({"stock": list(self.bank_stock()), "estate": len(self.estate)} if self.classic else {}),
         }
 
     # ------------------------------------------------------------ persistence
 
     _FIELDS = ("order", "players", "props", "turn", "phase", "again", "doubles", "dice", "dice_n", "card", "card_n",
                "debt", "pending_buy", "market", "auction", "auction_n", "last_auction", "trades", "trade_n", "decks",
-               "round_no", "rounds", "out", "winners", "winner", "round", "seq")
+               "round_no", "rounds", "out", "winners", "winner", "round", "seq", "classic", "estate")
 
     def to_dict(self) -> dict:
         return {"board": BOARD_ID, **{k: getattr(self, k) for k in self._FIELDS}}
