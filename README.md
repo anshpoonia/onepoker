@@ -74,13 +74,14 @@ code and chat carry over.
 
 - **Zero dependencies.** Nothing to install: a pure Python standard library server + vanilla JS client
   (the 3D uses a copy of Three.js that ships in this repo).
-- **Every game is a place.** The world fills the window and the buttons float over it: a card
-  room with leather chairs and real cards, a valley that fills with smoke, a lost city in the
-  mist, a mansion with its front cut away. No picture or model files: it's all made in code.
+- **Drawn like a comic.** Ink round everything, flat colour, printer's dots for shade. Each game has
+  its own 3D scene behind it: a card table, a valley that fills with smoke, a lost city, a mansion
+  with its front cut away. Cards, buttons and text always lie flat and sharp on top, so they're easy
+  to read and to press. No picture or model files: it's all made in code.
 - **Easy on the server, and on your device.** Each player's own browser does all the drawing,
-  and stops when nobody is there to see it. **Graphics** in the Players tab offers *Auto* (starts
-  well and eases off if your device can't keep up), *Best*, *Light* and *Flat, no 3D*. Devices
-  without WebGL get the flat version by themselves. Three palettes: burgundy, moss, taupe.
+  and stops when nothing is moving. If a device can't keep up, the picture gets a little coarser
+  by itself. Untick **3D scenes behind the game** in the Players tab to play without them; devices
+  without WebGL do that on their own. Three palettes: burgundy, moss, taupe.
 - **The side panel gets out of the way.** The big board games start with chat tucked away. The
   button at the top right brings it back, and each kind of game remembers what you chose.
 - **Server-authoritative.** Cards and dice live on the server. Each browser only
@@ -540,10 +541,10 @@ public/                the web client (no build step)
   js/colossus/         Colossus without the 3D: the generated tables, where things go on the map, animals, icons and encounter pictures
   js/marshal/          Marshal without the drawing: the generated map, card sets, battle odds
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
-  js/look.js, stage.js the palettes and the Graphics setting; opens a 3D view behind a game, or leaves it flat
-  js/lens.js           the tilted camera's other half: lays a board back in CSS to match, with drag, zoom and pinch
-  js/three/            the 3D. The engine: stage (camera, light, frames), post (glow, contact shadows, film colour), sky (moods of light),
-                       craft (brick, slate, felt, water… drawn by the graphics card), air (smoke, mist, embers, snow), heap and land (building things, countryside).
+  js/look.js, stage.js the palettes and the 3D switch; opens a 3D view behind a game, or leaves it flat
+  js/lens.js           moving about on a board that's bigger than the screen: drag, zoom, pinch
+  js/three/            the 3D. The engine: stage (camera, light, frames), sky (moods of light, and the printed page behind),
+                       craft (the comic look: two tones, dots, pen lines, and what brick, slate, felt and water look like), air (smoke, embers, snow), heap and land (building things, countryside).
                        The views: mirror and kit (card tables), soot, cairn, colossus, marshal, tycoon, village (Mafia), heist (Getaway), desk and pencil (Inkling), karts, shelf (home page)
   js/vendor/three/     Three.js r180 (MIT licence, included), loaded after the page is already usable
 tests/                 unit, fuzz, chaos and end-to-end tests
@@ -634,8 +635,8 @@ python3 -m unittest discover -s tests -t .
   thousands of false or garbled claims, and none of them count. (These need the JavaScript
   engine that ships with macOS, and are skipped elsewhere.)
 - **Client checks.** Every script parses, one game's styles can't affect another, every
-  palette is complete, and Poker's Hands tab agrees with the code that picks the winner. The
-  tilted boards are checked against the 3D camera, so a tap always lands on what you see.
+  palette is complete, and Poker's Hands tab agrees with the code that picks the winner. Boards
+  must fit the screen, hold still under your finger as you zoom, and never lean.
 - **End-to-end tests.** They drive the real server over real sockets: no leaked cards
   or dice, stale and out-of-turn moves rejected, reconnects, game switching, and
   restart mid-round.

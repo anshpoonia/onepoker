@@ -87,7 +87,7 @@ export function mount(c) {
   const land_ = $('#co-land');
   land_.style.width = `${BOX.w}px`;
   land_.style.height = `${BOX.h}px`;
-  D.lens = new Lens(map, land_, { box: BOX, tilt: 38, most: 2.8, first: firstView, room: { top: 8, bottom: 6, left: 6, right: 6 }, change: (v) => { map.classList.toggle('near', v.k >= 0.85); syncFx(); } });
+  D.lens = new Lens(map, land_, { box: BOX, most: 2.8, first: firstView, room: { top: 8, bottom: 6, left: 6, right: 6 }, change: (v) => { map.classList.toggle('near', v.k >= 0.85); syncFx(); } });
   $('#co-file').addEventListener('change', (e) => onFile(e.target));
   D.fx = open3D(map, 'colossus', {});
   D.size = new ResizeObserver(() => layout());
@@ -182,7 +182,7 @@ function firstView(all, lens) {
   const { w, h } = lens.size;
   const p = live() && mine();
   const [x, y] = p ? at(folk(p).home).map((v) => v * 0.55) : [0, 0];
-  const q = lens.under(w / 2, h / 2);
+  const q = { x: w / 2, y: h / 2 };
   return lens.settle({ k, x: q.x - (x - BOX.x) * k, y: q.y - (y - BOX.y) * k });
 }
 /** Bring a hex into view if it's off screen. */
@@ -389,7 +389,7 @@ function renderMap(st) {
 function syncFx() {
   if (!D?.fx || !D.lens?.view) return;
   const m = D.st && live();
-  D.fx.sync({ view: D.lens.view, tilt: D.lens.tilt, distance: D.lens.distance, late: Math.max(0, ...(m?.players || []).map((p) => p.stars.length)), box: BOX, things: D.things, slide: D.slide, homes: homesOn(), sel: D.unit ? `${D.st?.me}-${D.unit[0] === 'W' ? D.sel : D.unit}` : null, colours: COLOUR, battle: D.st && live() ? live().battle?.at : null });
+  D.fx.sync({ view: D.lens.view, late: Math.max(0, ...(m?.players || []).map((p) => p.stars.length)), box: BOX, things: D.things, slide: D.slide, homes: homesOn(), sel: D.unit ? `${D.st?.me}-${D.unit[0] === 'W' ? D.sel : D.unit}` : null, colours: COLOUR, battle: D.st && live() ? live().battle?.at : null });
 }
 function homesOn() {
   const m = D.st && live();
@@ -969,13 +969,13 @@ export function onClick(t) {
     case 'fight': case 'meet': case 'blueprint': case 'work': case 'invent': case 'do': go(g); return true;
     case 'people': ctx.send({ t: 'people', people: st.room.picks?.[st.me] === k ? null : k }); return true;
     case 'bots': ctx.send({ t: 'settings', settings: { robots: clamp(st.room.settings.robots + Number(t.dataset.d), 0, 6 - st.players.length) } }); return true;
-    case 'takeover': { const p = row(t.dataset.p); if (confirm(`Lead the ${folk(p).name} for the rest of the game?`)) ctx.send({ t: 'takeover', seat: p.id }); return true; }
+    case 'takeover': { const p = row(t.dataset.p); ctx.ask(`Lead the ${folk(p).name} for the rest of the game?`).then((ok) => ok && ctx.send({ t: 'takeover', seat: p.id })); return true; }
     case 'claim': ctx.send({ t: 'claim', seat: st.room.save?.claims[t.dataset.p] === st.me ? null : t.dataset.p }); return true;
     case 'dropsave': ctx.send({ t: 'dropsave' }); return true;
     case 'load': $('#co-file').click(); return true;
     case 'save': ctx.send({ t: 'save' }); return true;
     case 'back': ctx.send({ t: 'back' }); return true;
-    case 'reset-scores': if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' }); return true;
+    case 'reset-scores': ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' })); return true;
     default: return false;
   }
   repaint();

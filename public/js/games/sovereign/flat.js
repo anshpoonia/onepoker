@@ -3,7 +3,8 @@
 const R = [0.24, 0.40, 0.56, 0.72, 0.88];
 const STAR = [0.12, 0.29, 0.45];
 const SIZE = { ore: 0.026, ice: 0.027, gas: 0.034, throne: 0.038 };
-const FILL = { ore: '#c9783f', ice: '#7cc4e6', gas: '#a679dc', throne: '#8790b5' };
+const FILL = { ore: '#ff8a3c', ice: '#8fe8ff', gas: '#c78cff', throne: '#ffe2a0' };
+const PEN = '#160e1d';
 const TAU = Math.PI * 2;
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
@@ -193,16 +194,11 @@ export class FlatScene {
   _draw() {
     const { g, S, cx, cy, d } = this;
     g.setTransform(d, 0, 0, d, 0, 0);
-    g.fillStyle = '#07080f';
-    g.fillRect(0, 0, this.w, this.h);
-    const glow = g.createRadialGradient(cx, cy, 0, cx, cy, S * 0.9);
-    glow.addColorStop(0, 'rgba(255,150,60,.28)');
-    glow.addColorStop(1, 'rgba(255,120,60,0)');
-    g.fillStyle = glow;
+    g.fillStyle = '#2c1c5c';
     g.fillRect(0, 0, this.w, this.h);
     R.forEach((r, i) => {
-      g.strokeStyle = this.ways[i] ? this.wayColor : 'rgba(140,160,220,.28)';
-      g.lineWidth = this.ways[i] ? 2.5 : 1;
+      g.strokeStyle = this.ways[i] ? this.wayColor : '#8f86d8';
+      g.lineWidth = this.ways[i] ? 4 : 1.5;
       g.beginPath();
       g.arc(cx, cy, r * S, 0, TAU);
       g.stroke();
@@ -210,7 +206,7 @@ export class FlatScene {
     for (const l of [...this.lines, ...this.beams]) {
       const a = (l.mark / this.spokes) * TAU + this.turn;
       g.strokeStyle = l.color;
-      g.globalAlpha = Math.min(1, 0.35 + l.power * 0.4);
+      g.globalAlpha = Math.min(1, 0.5 + l.power * 0.5);
       g.lineWidth = 3 + l.power * 2;
       g.beginPath();
       g.moveTo(cx, cy);
@@ -221,8 +217,8 @@ export class FlatScene {
     for (const l of this.lanes) {
       const a = this.planets[l.from], b = this.planets[l.to];
       g.strokeStyle = l.color;
-      g.globalAlpha = l.mode ? 1 : 0.4;
-      g.lineWidth = l.mode ? 3 : 1.5;
+      g.globalAlpha = l.mode ? 1 : 0.7;
+      g.lineWidth = l.mode ? 5 : 2;
       g.setLineDash(l.mode ? [] : [4, 5]);
       g.beginPath();
       g.moveTo(a.x, a.y);
@@ -231,22 +227,25 @@ export class FlatScene {
       g.setLineDash([]);
       g.globalAlpha = 1;
     }
-    g.fillStyle = this.star.gone ? '#dfe9ff' : this.star.r > 0.35 ? '#ff6a3a' : '#ffc45a';
+    const pen = (w) => { g.strokeStyle = PEN; g.lineWidth = w; g.stroke(); };
+    g.fillStyle = this.star.gone ? '#dfe9ff' : this.star.r > 0.35 ? '#ff6a3a' : '#ffc62e';
     g.beginPath();
     g.arc(cx, cy, (this.star.gone ? 0.02 : this.star.r) * S, 0, TAU);
     g.fill();
+    pen(3.5);
     for (const p of this.planets) {
       if (p.gone) continue;
       g.fillStyle = FILL[p.w.kind];
       g.beginPath();
       g.arc(p.x, p.y, p.r, 0, TAU);
       g.fill();
+      pen(2.5);
       const lv = this.levels[p.id] || 0;
       if (p.owner != null || lv) {
-        g.strokeStyle = p.owner != null ? this.colors[p.owner] : '#fff';
-        g.lineWidth = 2 + lv;
+        g.strokeStyle = p.owner != null ? this.colors[p.owner] : '#ffd23f';
+        g.lineWidth = 3 + lv;
         g.beginPath();
-        g.arc(p.x, p.y, p.r + 3 + lv, 0, TAU);
+        g.arc(p.x, p.y, p.r + 4.5 + lv, 0, TAU);
         g.stroke();
       }
     }
@@ -254,8 +253,9 @@ export class FlatScene {
       const a = this.planets[f.a], b = this.planets[f.c];
       g.fillStyle = f.color;
       g.beginPath();
-      g.arc(a.x + (b.x - a.x) * f.t, a.y + (b.y - a.y) * f.t, 5, 0, TAU);
+      g.arc(a.x + (b.x - a.x) * f.t, a.y + (b.y - a.y) * f.t, 6, 0, TAU);
       g.fill();
+      pen(2.5);
     }
   }
 

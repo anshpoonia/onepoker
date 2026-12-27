@@ -3,7 +3,6 @@
 import { $, esc, hue, initials, setHTML, cardHTML, fmt } from '../util.js';
 import { setRing } from '../table.js';
 import { sfx } from '../sound.js';
-import { leanTable } from '../lens.js';
 import { simple } from '../look.js';
 import { open3D } from '../stage.js';
 import { verifyCommitment } from '../fair.js';
@@ -80,7 +79,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'rect', watch: true, mood: 'study', sides: true, cards: { '#br-trick .card, .br-dummy .card': 'flat' } });
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'rect', watch: true });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
 }
 
@@ -545,6 +544,9 @@ export function tick(now) {
   }
 }
 
+/** Bidding needs a tall bar and playing a short one, so each keeps its own. */
+export const barKey = (st) => (st.match?.phase === 'auction' ? 'bid' : 'play');
+
 export function layout() {
   const wrap = $('#table-wrap');
   const table = $('#table');
@@ -554,13 +556,11 @@ export function layout() {
   const portrait = W < H * 0.95;
   let w;
   let h;
-  if (portrait) { w = W - 8; h = Math.min(H - 8, w * 1.25); }
-  else { h = H - 12; w = Math.min(W - 12, h * 1.7); h = Math.min(h, w / 1.25); }
-  if (!simple() && !portrait) { w = Math.min(W * 0.8, h * 1.62); h = Math.min((H - 96) / Math.cos(0.54), w / 1.36); } // leaning back makes it look shallower
+  if (portrait) { w = W - 34; h = Math.min(H - 8, w * 1.25); }
+  else { h = H - 44; w = Math.min(W - 60, h * 1.9); }
   table.style.width = `${Math.max(260, w)}px`;
   table.style.height = `${Math.max(260, h)}px`;
   table.classList.toggle('portrait', portrait);
-  leanTable(wrap, table, portrait ? 16 : 31);
 }
 
 // ----------------------------------------------------------------- input
@@ -574,7 +574,7 @@ export function onClick(t) {
     case 'stand': ctx.send({ t: 'stand' }); return true;
     case 'back': ctx.send({ t: 'back' }); return true;
     case 'learn': openGuide(); return true;
-    case 'reset-scores': if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' }); return true;
+    case 'reset-scores': ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' })); return true;
     default: return false;
   }
 }

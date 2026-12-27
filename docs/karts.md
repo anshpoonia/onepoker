@@ -117,4 +117,4 @@ the stragglers get 40 seconds after the first car finishes.
 
 - **You can join in the middle.** You watch until the heat ends, then you're on the grid.
 - **Lost signal, or a phone call?** A robot takes your wheel and hands it back when you return.
-- **Slow device?** *Graphics* in the Players tab goes from *Best* down to *Light* and *Flat, no 3D*. On *Auto* it eases off by itself.
+- **Slow device?** Untick *3D scenes behind the game* in the Players tab. Same game, flat picture.

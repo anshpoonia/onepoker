@@ -193,5 +193,5 @@ what the board would give them if the age ended now.
 - **Everybody has to leave?** The clock freezes, and starts again when someone comes back. On a free
   host, a new version or a restart can clear a room, so save a long game first.
 - **Robots don't cheat.** They never see your cards or what's next in the deck.
-- **Slow device?** *Graphics* in the Players tab goes from *Best* down to *Light* and *Flat, no 3D*. On *Auto* it eases off by itself.
+- **Slow device?** Untick *3D scenes behind the game* in the Players tab. Same game, flat picture.
 - **Every number** is in the Guide tab.

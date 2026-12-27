@@ -191,15 +191,18 @@ const TONE = { canal: new T.Color('#ffffff'), rail: new T.Color('#e2d6c4') };
 const SOOT = new T.Color('#a3988f');
 const WHITE = new T.Color('#ffffff');
 
+const LAND = ['#8fb452', '#7a9d58', '#a297ae']; // fields, moor and bare rock
+
 export class View extends Stage {
   constructor(host, opts) {
-    super(host, { bleed: true, breeze: true, mood: 'golden', ...opts });
+    super(host, { bleed: true, breeze: true, mood: 'golden', lean: 0.6, ...opts });
     this.world = new T.Group();
     this.scene.add(this.world);
-    this.paintwork = craft({ envMapIntensity: 0.9 });
-    this.earth = craft({ envMapIntensity: 0.35, clouds: 0.34, damp: 0 });
-    this.scenery = craft({ envMapIntensity: 0.45, clouds: 0.3 });
-    this.water = craft({ envMapIntensity: 1.25, clouds: 0.2 });
+    this.paintwork = craft({ nib: 0.7 });
+    this.paintwork.color.setScalar(1.3);
+    this.earth = craft({ outline: false, bands: LAND });
+    this.scenery = craft();
+    this.water = craft({ outline: false });
     this.shapes = new Map();
     this.standing = new Map();
     this.runs = [];
@@ -209,7 +212,6 @@ export class View extends Stage {
     this.ring = new T.Mesh(new T.TorusGeometry(27, 1.5, 8, 48), new T.MeshBasicMaterial({ color: new T.Color('#ffe0a0').multiplyScalar(2.2) }));
     this.ring.visible = false;
     this.world.add(this.ring);
-    this.air('mote', { box: [-60, -760, 10, 1060, 40, 120], n: 90 }, { size: 1.3, scatter: 26, color: '#ffe9c0', power: 1.6, alpha: 0.5 }, this.world);
   }
 
   _land() {
@@ -217,30 +219,24 @@ export class View extends Stage {
     // fine near the board, coarser far away
     const xs = cuts(x0, x1, -90, 1090, 9, 44);
     const ys = cuts(y0, y1, -110, 800, 9, 40);
-    const rnd = seeded('tarrow');
-    const tones = { grass: ['#7f9455', '#8a9c5b', '#748b4e', '#93a262'], crop: ['#b7a75c', '#a9a65a', '#c4b26c', '#8f9d52'], wood: '#64794a', hill: '#8b9168', rock: '#8f877a', shore: '#a59a72', lane: '#a8926a' };
-    const field = {};
-    const lanes = WAYLINES;
-    this.world.add(land(xs, ys, height, (x, y, z, c) => {
-      const f = `${Math.floor((x + y * 0.22) / 92)},${Math.floor((y - x * 0.12) / 66)}`;
-      field[f] ||= rnd() < 0.26 && x > -200 && x < 1200 ? tones.crop[Math.floor(rnd() * 4)] : tones.grass[Math.floor(rnd() * 4)];
-      c.set(field[f]);
-      const town = toBox(x, y);
-      if (town < 22) c.lerp(new T.Color(tones.lane), 0.62 * (1 - town / 22));
-      if (x > -60 && x < 1060 && y > -40 && y < 740) { let way = 1e9; for (const l of lanes) way = Math.min(way, near(l, x, y)); if (way < 9) c.lerp(new T.Color(tones.lane), 0.5 * (1 - way / 9)); }
-      if (z > 26) c.lerp(new T.Color(tones.hill), Math.min(1, (z - 26) / 60)); if (z > 95) c.lerp(new T.Color(tones.rock), Math.min(0.85, (z - 95) / 70));
-      let r = 1e9; let i = 0; RIVERLINE.forEach(([a, b], k) => { const d = Math.hypot(a - x, b - y); if (d < r) { r = d; i = k; } });
-      const bank = r - WIDE[i] / 2; if (bank < 13) c.lerp(new T.Color(tones.shore), 1 - Math.max(0, bank) / 13);
-      return 'grass';
+    const [low, hill, rock] = LAND.map((c) => new T.Color(c));
+    this.world.add(land(xs, ys, height, (x, y, z, c) => { // fields below, then moor, then bare rock
+      c.copy(low);
+      if (z > 30) c.copy(hill);
+      if (z > 100) c.copy(rock);
+      return 'field';
     }, this.earth));
     const h = new Heap();
-    strip(h, RIVERLINE, 0, WIDE.map((w) => w + 4), -0.6, 'water:#3b7c8e');
+    strip(h, RIVERLINE, 0, WIDE.map((w) => w + 15), 0.05, 'sand:#e3cd92'); // its banks, the water, and the ink along the edge
+    strip(h, RIVERLINE, 0, WIDE.map((w) => w + 3.4), 0.2, 'plain:#1c3a4a');
+    strip(h, RIVERLINE, 0, WIDE, 0.35, 'water:#3fa3c4');
     const river = new T.Mesh(h.geometry(), this.water);
     river.receiveShadow = true;
     this.world.add(river);
     // a yard under every plot
     const y = new Heap();
-    for (const [px, py] of Object.values(PLOTS)) { y.box(px, -(py - 18), 0.35, 47, 35, 0.9, 'earth:#ab9671'); for (const [a, b] of [[-22.5, -16], [22.5, -16], [-22.5, 16], [22.5, 16]]) y.box(px + a, -(py - 18) + b, 1.6, 1, 1, 3, WOOD); }
+    for (const [l, t, r, b] of boxes) y.box((l + r) / 2, -(t + b) / 2 + 6, 0.12, r - l + 14, b - t - 4, 0.3, 'earth:#dcc48f'); // and a clearing round every town
+    for (const [px, py] of Object.values(PLOTS)) { y.box(px, -(py - 18), 0.35, 47, 35, 0.9, 'earth:#c6a56c'); for (const [a, b] of [[-22.5, -16], [22.5, -16], [-22.5, 16], [22.5, 16]]) y.box(px + a, -(py - 18) + b, 1.6, 1, 1, 3, WOOD); }
     const yards = new T.Mesh(y.geometry(), this.scenery);
     yards.castShadow = yards.receiveShadow = true;
     this.world.add(yards);
@@ -252,7 +248,7 @@ export class View extends Stage {
     const spots = { fir: [], oak: [], bush: [] };
     const free = (x, y, gap) => toBox(x, y) > gap && !WAYLINES.some((l) => near(l, x, y) < gap + 10) && near(RIVERLINE, x, y) > gap + 24;
     const add = (kind, x, y, s) => spots[kind].push([x, y, s, rnd() * 6.3]);
-    const many = this.level > 1 ? 1 : 0.5;
+    const many = 0.8;
     for (let i = 0; i < 1500 * many; i++) {
       const far = i % 3 === 0;
       const [x, y] = far ? [-420 + rnd() * 1840, -320 + rnd() * 330] : [-300 + rnd() * 1600, -60 + rnd() * 1000];
@@ -327,12 +323,12 @@ export class View extends Stage {
 
   sync(d) {
     if (!d?.view) return;
-    this.setLens(d.tilt, d.distance);
     this.resize();
     const { k, x, y } = d.view;
     this.world.scale.setScalar(k);
     this.world.position.set(x - this.w / 2, this.h / 2 - y, 0);
-    if (this.post) Object.assign(this.post.look, { reach: 15 * k + 6, sharp: this.far * 0.34 });
+    this.pan = { x, y: -y };
+    this.nib = Math.max(0.7, Math.min(1.9, k * 1.25));
     const news = `${d.game}|${d.seq}|${d.era}|${JSON.stringify(d.board)}|${JSON.stringify(d.links)}|${d.open.join()}`;
     if (news !== this.seen) {
       const first = !this.seen || this.game !== d.game;
@@ -382,7 +378,7 @@ export class View extends Stage {
     if (plume !== this.plume) {
       this.plume = plume;
       if (this.smoke) this.drop(this.smoke);
-      this.smoke = smoky.length ? this.air('smoke', smoky, { each: 9, life: 7.5, size: 5.2, grow: 3.3, drift: [3.4, 1.6, 6.2], scatter: 5, color: '#6b625e', alpha: 0.62 }, this.world) : null;
+      this.smoke = smoky.length ? this.air('smoke', smoky, { each: 9, life: 7.5, size: 5.2, grow: 3.3, drift: [3.4, 1.6, 6.2], scatter: 5, color: '#c9c0bb' }, this.world) : null;
     }
     this.runs = [];
     for (const [w, pid] of Object.entries(d.links)) {

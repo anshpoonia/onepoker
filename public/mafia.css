@@ -3,11 +3,11 @@
    votes, and the dock with your secret role
    ===================================================================== */
 :root {
-  --mf-mafia: #dd7f86;
-  --mf-doctor: #9bc290;
-  --mf-detective: #9dbad6;
-  --mf-villager: #d9ba83;
-  --mf-ghost: #bcafd0;
+  --mf-mafia: #ff6b6f;
+  --mf-doctor: #7ddb78;
+  --mf-detective: #6fc0ff;
+  --mf-villager: #ffc84a;
+  --mf-ghost: #cdb8ff;
   --mf-ground: #262f38;
   --mf-ring: #b4c3de;
 }
@@ -24,15 +24,11 @@ body[data-mf-time=blood] { --mf-ground: #47292a; --mf-ring: var(--mf-mafia); }
   position: absolute; inset: 0; border-radius: 42% / 46%;
   background-color: var(--mf-ground);
   background-image: radial-gradient(ellipse at 50% 42%, rgba(255,255,255,.05), transparent 62%);
-  box-shadow: 0 24px 60px rgba(0,0,0,.45), inset 0 0 80px rgba(0,0,0,.3);
+  box-shadow: 3px 4px 0 var(--ink);
   transition: background-color 1.2s ease;
 }
 .fx .mf-ground { background: none; box-shadow: none; }
 .bleeding .mf-wrap { overflow: visible; }
-.fx .mf-center::before { content: ""; position: absolute; inset: -34px -60px; z-index: -1; background: radial-gradient(closest-side, rgb(12 8 8 / .62), rgb(12 8 8 / .4) 55%, transparent); pointer-events: none; }
-.fx .mf-center { text-shadow: 0 1px 3px rgb(0 0 0 / .8); }
-.fx .mf-nm { display: inline-block; padding: 1px 8px 2px; border-radius: 99px; background: rgb(12 8 8 / .6); }
-
 /* ------------------------------------------------------------ tokens */
 .mf-toks { position: absolute; inset: 40px 52px; z-index: 4; pointer-events: none; }
 .mf-square.portrait .mf-toks { inset: 44px 34px; }
@@ -41,39 +37,39 @@ body[data-mf-time=blood] { --mf-ground: #47292a; --mf-ring: var(--mf-mafia); }
   pointer-events: auto; transition: left .45s ease, top .45s ease, opacity .4s, filter .4s; user-select: none;
 }
 .mf-av {
-  position: relative; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
-  background: hsl(var(--h, 200) 20% 38%); color: var(--bright); font-weight: 700; font-size: 15px;
-  box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 2px rgba(255,255,255,.12); transition: box-shadow .2s, transform .15s;
+  position: relative; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+  background: hsl(var(--h, 200) 78% 66%); color: var(--ink); font-weight: 900; font-size: 17px;
+  border: 2.5px solid var(--ink); box-shadow: 0 3px 0 var(--ink); transition: transform .15s;
 }
-.mf-nm { margin-top: 3px; font-size: 12.5px; font-weight: 600; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
-.mf-nm .icons { font-size: 10px; }
-.mf-sub { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: rgba(255,255,255,.55); min-height: 13px; }
+.mf-nm { margin-top: 1px; padding: 0 9px 1px; border: 2.5px solid var(--ink); border-radius: 7px; background: var(--panel); font-size: 13.5px; font-weight: 750; max-width: 118%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mf-nm .icons { font-size: 12px; }
+.mf-sub { font: italic 900 14px/1.1 var(--serif); text-transform: uppercase; color: #fff; min-height: 15px; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
 .mf-sub .you { color: var(--gold); }
-.mf-mark { position: absolute; left: -6px; top: -6px; font-size: 14px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
+.mf-mark { position: absolute; left: -9px; top: -7px; font-size: 18px; line-height: 1; }
 .mf-mark:empty { display: none; }
-.mf-tok.me .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 3px var(--gold); }
-.mf-tok.mate .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 3px var(--mf-mafia); }
+.mf-tok.me .mf-av { box-shadow: 0 0 0 3.5px var(--gold), 0 0 0 6px var(--ink); }
+.mf-tok.mate .mf-av { box-shadow: 0 0 0 3.5px var(--mf-mafia), 0 0 0 6px var(--ink); }
 .mf-tok.offline .mf-av::after { content: ""; position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-radius: 50%; background: var(--red); border: 2px solid var(--bg); }
 .mf-tok.gone { opacity: .45; }
 .mf-tok.dead { filter: grayscale(.9); opacity: .55; }
 .mf-tok.dead .mf-av { background: var(--panel3); font-size: 22px; }
-.mf-tok .dead-role { color: rgba(255,255,255,.8); }
+.mf-tok .dead-role { color: var(--soft); }
 .mf-tok .dead-role.role-mafia { color: var(--mf-mafia); }
 
 /* readiness, votes, picks */
 .mf-tok.ready .mf-av::before, .mf-tok.voted .mf-av::before {
-  content: "✓"; position: absolute; left: -5px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 11px; font-weight: 700; background: var(--green); color: var(--on-good); box-shadow: 0 1px 4px rgba(0,0,0,.6);
+  content: "✓"; position: absolute; left: -5px; bottom: -4px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--ink); display: grid; place-items: center;
+  font-size: 12px; font-weight: 900; background: var(--green); color: var(--on-good); box-shadow: none; z-index: 2;
 }
-.mf-tok.voted .mf-av::before { content: "🗳"; background: var(--info-soft); font-size: 10px; }
+.mf-tok.voted .mf-av::before { content: "🗳"; background: var(--info-soft); font-size: 12px; }
 .mf-badge {
-  position: absolute; top: -10px; right: 6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: grid; place-items: center;
-  font-size: 12px; font-weight: 700; z-index: 3; animation: mf-pop .25s ease; box-shadow: 0 2px 8px rgba(0,0,0,.5);
+  position: absolute; top: -12px; right: 4px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 14px; border: 2.5px solid var(--ink); display: grid; place-items: center;
+  font-size: 15px; font-weight: 900; z-index: 3; animation: mf-pop .25s ease; box-shadow: 0 2px 0 var(--ink);
 }
 .mf-badge.votes { background: var(--gold); color: var(--on-gold); }
-.mf-badge.kill { background: var(--bad-soft); border: 1px solid var(--bad-line); color: var(--bright); }
-.mf-badge.ghost { background: var(--panel3); border: 1px solid var(--line3); letter-spacing: 1px; }
-.mf-tok.vote-target .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 3px rgb(var(--gold-rgb) / .55); }
+.mf-badge.kill { background: var(--mf-mafia); color: var(--ink); }
+.mf-badge.ghost { background: var(--panel3); border: 2px solid var(--ink); letter-spacing: 1px; }
+.mf-tok.vote-target .mf-av { box-shadow: 0 0 0 3.5px var(--gold), 0 0 0 6px var(--ink); }
 .mf-tok.found-mafia .mf-nm::after { content: " 🔪"; }
 .mf-tok.found-clear .mf-nm::after { content: " ✔"; color: var(--green); }
 
@@ -86,24 +82,24 @@ body[data-mf-time=blood] { --mf-ground: #47292a; --mf-ring: var(--mf-mafia); }
 .mf-tok.can[data-power=check] { --pick: var(--mf-detective); }
 .mf-tok.can[data-power=suspect] { --pick: var(--soft); }
 .mf-tok.can[data-power=vote] { --pick: var(--gold); }
-@keyframes mf-beckon { 0%, 100% { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 2px var(--pick, var(--bright)); } 50% { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 5px color-mix(in srgb, var(--pick, var(--bright)) 45%, transparent); } }
-.mf-tok.picked .mf-av { animation: none; box-shadow: 0 0 0 4px var(--pick, var(--gold)), 0 0 24px var(--pick, var(--gold)); transform: scale(1.08); }
-.mf-tok.picked .mf-nm { color: var(--pick, var(--gold)); }
+@keyframes mf-beckon { 0%, 100% { box-shadow: 0 0 0 3px var(--pick, var(--bright)), 0 0 0 5.5px var(--ink); } 50% { box-shadow: 0 0 0 7px var(--pick, var(--bright)), 0 0 0 9.5px var(--ink); } }
+.mf-tok.picked .mf-av { animation: none; box-shadow: 0 0 0 6px var(--pick, var(--gold)), 0 0 0 8.5px var(--ink); transform: scale(1.08); }
+.mf-tok.picked .mf-nm { background: var(--pick, var(--gold)); color: var(--ink); }
 
 /* chat bubbles */
 .mf-bubble {
   position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); z-index: 9; width: max-content; max-width: 170px;
-  padding: 5px 9px; border-radius: 12px; background: var(--card); color: var(--card-black); font-size: 12px; font-weight: 600; line-height: 1.3;
-  box-shadow: 0 6px 16px rgba(0,0,0,.45); animation: mf-rise .2s ease; pointer-events: none; text-align: left;
+  padding: 5px 10px; border: 2.5px solid var(--ink); border-radius: 12px; background: var(--card); color: var(--card-black); font-size: 13.5px; font-weight: 650; line-height: 1.3;
+  box-shadow: 3px 4px 0 var(--ink); animation: mf-rise .2s ease; pointer-events: none; text-align: left;
 }
 .mf-bubble::after { content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: var(--card); }
-.mf-bubble.ch-mafia { background: var(--bad-soft); color: var(--bad); }
-.mf-bubble.ch-mafia::after { border-top-color: var(--bad-soft); }
+.mf-bubble.ch-mafia { background: var(--mf-mafia); color: var(--ink); }
+.mf-bubble.ch-mafia::after { border-top-color: var(--mf-mafia); }
 .mf-bubble.ch-dead { background: var(--panel3); color: var(--text); }
 .mf-bubble.ch-dead::after { border-top-color: var(--panel3); }
 .mf-tok[data-vy=top] .mf-bubble { bottom: auto; top: calc(100% + 4px); }
 .mf-tok[data-vy=top] .mf-bubble::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: var(--card); }
-.mf-tok[data-vy=top] .mf-bubble.ch-mafia::after { border-bottom-color: var(--bad-soft); }
+.mf-tok[data-vy=top] .mf-bubble.ch-mafia::after { border-bottom-color: var(--mf-mafia); }
 .mf-tok[data-vy=top] .mf-bubble.ch-dead::after { border-bottom-color: var(--panel3); }
 .mf-tok[data-hx=left] .mf-bubble { left: 4px; transform: none; animation-name: mf-rise-side; }
 .mf-tok[data-hx=left] .mf-bubble::after { left: 22px; }
@@ -118,57 +114,59 @@ body[data-mf-time=blood] { --mf-ground: #47292a; --mf-ring: var(--mf-mafia); }
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; width: 52%; max-width: 380px;
   display: grid; justify-items: center; gap: 8px; text-align: center;
 }
+.mf-center:has(.lobby-box) { max-width: none; width: max-content; }
+.mf-center:not(:has(.lobby-box), :has(.mf-card)) { background: var(--panel); border: 2.5px solid var(--ink); border-radius: 14px; box-shadow: 4px 5px 0 var(--ink); padding: 12px 18px 15px; }
 .mf-square.portrait .mf-center { width: 64%; }
 .mf-sky { display: grid; justify-items: center; gap: 5px; width: 100%; }
 .mf-orb { position: relative; width: 84px; height: 84px; display: grid; place-items: center; }
 .mf-orb svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
-.mf-orb circle { fill: none; stroke-width: 4; }
-.mf-orb .trk { stroke: rgba(255,255,255,.08); }
+.mf-orb circle { fill: none; stroke-width: 6; }
+.mf-orb .trk { stroke: var(--panel3); }
 .mf-orb .arc { stroke: var(--mf-ring); stroke-linecap: round; transition: stroke-dashoffset .25s linear, stroke .6s; }
-.mf-orb .glyph { font-size: 38px; filter: drop-shadow(0 0 18px var(--mf-ring)); animation: mf-float 4s ease-in-out infinite; }
+.mf-orb .glyph { font-size: 38px; animation: mf-float 4s ease-in-out infinite; }
 @keyframes mf-float { 50% { transform: translateY(-3px); } }
-.mf-ttl { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--mf-ring); }
-.mf-clock { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; min-height: 28px; color: var(--bright); }
+.mf-ttl { font: italic 900 24px/1 var(--serif); text-transform: uppercase; color: var(--gold); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+.mf-clock { font: 900 36px/1 var(--serif); font-variant-numeric: tabular-nums; min-height: 36px; color: var(--bright); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
 .mf-clock.hurry { color: var(--red); animation: mf-pulse 1s ease-in-out infinite; }
 @keyframes mf-pulse { 50% { transform: scale(1.08); } }
-.mf-say { font-size: 14.5px; color: rgba(255,255,255,.85); font-style: italic; max-width: 320px; }
-.mf-say.big { font-size: 19px; font-weight: 700; font-style: normal; color: var(--bright); }
-.mf-n { font-size: 12.5px; color: rgba(255,255,255,.6); }
-.mf-big { font-size: 26px; font-weight: 700; letter-spacing: -.01em; color: var(--gold); text-shadow: 0 4px 24px rgb(var(--gold-rgb) / .35); }
-.mf-big.mafia { color: var(--mf-mafia); text-shadow: 0 4px 24px color-mix(in srgb, var(--red) calc(.4 * 100%), transparent); }
-.mf-mix { font-size: 13px; color: rgba(255,255,255,.75); max-width: 320px; }
-.mf-guide { font-size: 12.5px; color: var(--mf-ring); text-decoration: none; border-bottom: 1px dashed currentColor; }
+.mf-say { font-size: 15px; font-weight: 600; color: var(--soft); max-width: 320px; }
+.mf-say.big { font-size: 19px; font-weight: 800; color: var(--bright); }
+.mf-n { font-size: 12.5px; color: var(--soft); }
+.mf-big { font: italic 900 34px/1 var(--serif); text-transform: uppercase; color: var(--gold); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+.mf-big.mafia { color: var(--mf-mafia); }
+.mf-mix { font-size: 13.5px; font-weight: 650; color: var(--soft); max-width: 340px; }
+.mf-center:has(.lobby-box) :is(.mf-mix, .mf-guide) { background: var(--panel); border: 2.5px solid var(--ink); border-radius: 7px; padding: 2px 11px; }
+.mf-guide { font-size: 13.5px; font-weight: 700; color: var(--gold); text-decoration: underline 2px; text-underline-offset: 3px; }
 .mf-mini {
   display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
-  background: hsl(var(--h, 200) 20% 38%); color: var(--bright); font-size: 9.5px; font-weight: 700; box-shadow: 0 0 0 1.5px rgba(0,0,0,.4);
+  background: hsl(var(--h, 200) 78% 66%); color: var(--ink); font-size: 12px; font-weight: 900; border: 2px solid var(--ink);
 }
 
 /* role card */
 .mf-card {
-  --rc: var(--mf-villager); width: min(300px, 100%); padding: 16px 16px 14px; border-radius: 18px; display: grid; gap: 6px; justify-items: center;
-  background: linear-gradient(170deg, color-mix(in srgb, var(--rc) 22%, var(--panel2)), var(--panel) 70%);
-  border: 1px solid color-mix(in srgb, var(--rc) 55%, transparent);
-  box-shadow: 0 20px 50px rgba(0,0,0,.55), 0 0 40px color-mix(in srgb, var(--rc) 22%, transparent);
-  animation: mf-flip .7s cubic-bezier(.2,.8,.3,1) both; transform-origin: 50% 60%;
+  --rc: var(--mf-villager); width: min(300px, 100%); padding: 14px 16px 14px; border-radius: 14px; display: grid; gap: 5px; justify-items: center;
+  background: var(--card); color: var(--card-black); border: 3px solid var(--ink); border-top: 16px solid var(--rc);
+  box-shadow: 5px 6px 0 var(--ink);
+  animation: mf-flip .4s cubic-bezier(.2,.8,.3,1) both; transform-origin: 50% 60%;
 }
 .mf-card.role-mafia { --rc: var(--mf-mafia); }
 .mf-card.role-doctor { --rc: var(--mf-doctor); }
 .mf-card.role-detective { --rc: var(--mf-detective); }
-.rc-icon { font-size: 40px; line-height: 1; }
-.rc-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .16em; color: rgba(255,255,255,.6); font-weight: 700; }
-.rc-name { font-size: 26px; font-weight: 700; color: var(--rc); line-height: 1.05; }
-.rc-blurb { font-size: 13px; color: rgba(255,255,255,.85); }
-.rc-mates { font-size: 13px; color: var(--bad); }
-.rc-goal { font-size: 12px; color: rgba(255,255,255,.6); border-top: 1px solid rgba(255,255,255,.08); padding-top: 6px; }
-@keyframes mf-flip { from { transform: perspective(700px) rotateY(90deg) scale(.9); opacity: 0; } }
+.rc-icon { font-size: 50px; line-height: 1; }
+.rc-kicker { font-size: 13px; font-weight: 750; color: #6d6070; }
+.rc-name { font: italic 900 38px/1 var(--serif); text-transform: uppercase; color: var(--rc); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+.rc-blurb { font-size: 14px; font-weight: 600; }
+.rc-mates { font-size: 14px; font-weight: 750; color: var(--card-red); }
+.rc-goal { font-size: 13px; font-weight: 600; color: #54485a; border-top: 2px solid #e2d6c6; padding-top: 6px; }
+@keyframes mf-flip { from { transform: scaleX(0); } }
 
 /* deaths and verdicts */
 .mf-death { display: grid; gap: 8px; justify-items: center; animation: mf-pop .35s ease; }
 .mf-death .who { display: flex; gap: 8px; align-items: center; font-size: 16px; }
 .mf-death .who .mf-mini { width: 34px; height: 34px; font-size: 12px; }
 .mf-reveal {
-  --rc: var(--mf-villager); font-size: 18px; font-weight: 700; padding: 6px 14px; border-radius: 12px; color: var(--rc);
-  background: color-mix(in srgb, var(--rc) 14%, rgba(0,0,0,.4)); border: 1px solid color-mix(in srgb, var(--rc) 50%, transparent);
+  --rc: var(--mf-villager); font: italic 900 24px/1.1 var(--serif); text-transform: uppercase; padding: 5px 14px; border-radius: 8px; color: var(--ink);
+  background: var(--rc); border: 2.5px solid var(--ink);
   animation: mf-flip .6s .35s cubic-bezier(.2,.8,.3,1) both;
 }
 .mf-reveal.role-mafia { --rc: var(--mf-mafia); }
@@ -177,23 +175,25 @@ body[data-mf-time=blood] { --mf-ground: #47292a; --mf-ring: var(--mf-mafia); }
 
 /* the vote tally */
 .mf-tally { display: grid; gap: 4px; width: min(320px, 100%); }
-.mf-tally.empty { color: rgba(255,255,255,.55); font-size: 13px; text-align: center; }
-.mf-tally .tr { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 10px; background: rgba(0,0,0,.28); animation: mf-pop .2s ease; }
-.mf-tally .tr.lead { background: rgb(var(--gold-rgb) / .14); box-shadow: inset 0 0 0 1px rgb(var(--gold-rgb) / .35); }
+.mf-tally.empty { color: var(--soft); font-size: 13px; text-align: center; }
+.mf-tally .tr { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 10px; background: var(--panel3); animation: mf-pop .2s ease; }
+.mf-tally .tr.lead { background: var(--gold); color: var(--on-gold); }
 .mf-tally .tr.skip { opacity: .75; }
 .mf-tally .tn { font-weight: 700; font-size: 13.5px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mf-tally .tv { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
-.mf-tally .tv .mf-mini { width: 18px; height: 18px; font-size: 8px; }
-.mf-tally b { font-size: 15px; color: var(--gold); min-width: 14px; text-align: right; }
+.mf-tally .tv .mf-mini { width: 18px; height: 18px; font-size: 12px; }
+.mf-tally .lead b { color: inherit; }
+.mf-tally b { font-size: 16px; color: var(--gold); min-width: 14px; text-align: right; }
 
 /* ------------------------------------------------------------ dock */
 .mf-dock { gap: 7px; }
 .mf-top { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; min-height: 40px; }
-.mf-line { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; color: var(--muted); font-size: 14px; text-align: center; }
+.mf-line { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; color: var(--soft); font-size: 14px; font-weight: 600; text-align: center; background: var(--panel); border: 2.5px solid var(--ink); border-radius: 8px; padding: 4px 13px; }
+.mf-line:empty { display: none; }
 .mf-line b { color: var(--text); }
 .mf-role {
-  --rc: var(--mf-villager); display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 6px; border-radius: 12px;
-  background: color-mix(in srgb, var(--rc) 12%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--rc) 45%, transparent);
+  --rc: var(--mf-villager); display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px 3px 7px; border-radius: 9px;
+  background: var(--rc); color: var(--ink); border: 2.5px solid var(--ink);
 }
 .mf-role.role-mafia { --rc: var(--mf-mafia); }
 .mf-role.role-doctor { --rc: var(--mf-doctor); }
@@ -201,13 +201,14 @@ body[data-mf-time=blood] { --mf-ground: #47292a; --mf-ring: var(--mf-mafia); }
 .mf-role.ghost { --rc: var(--mf-ghost); opacity: .85; }
 .mf-role .ic { font-size: 20px; line-height: 1; }
 .mf-role .rt { display: grid; line-height: 1.05; text-align: left; }
-.mf-role small { font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); font-weight: 700; }
-.mf-role b { color: var(--rc); font-size: 14.5px; }
+.mf-role small { font-size: 12px; font-weight: 750; }
+.mf-role b { font: italic 900 19px/1 var(--serif); text-transform: uppercase; }
 .mf-role .peek { display: none; border: 0; background: var(--panel3); border-radius: 8px; padding: 4px 7px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.mf-info { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; color: var(--muted); text-align: center; }
+.mf-info { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--soft); text-align: center; }
+.mf-info:not(:empty) { justify-self: center; background: var(--panel); border-radius: 7px; padding: 3px 11px; }
 .mf-info b { color: var(--text); }
 .mf-info .notes { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
-.mf-info .chk { padding: 2px 8px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); }
+.mf-info .chk { padding: 2px 8px; border-radius: 8px; background: var(--panel2); border: 2px solid var(--ink); }
 .mf-info .chk.bad { border-color: var(--bad-line); background: var(--bad-soft); }
 .mf-info .chk.bad b { color: var(--bad); }
 .mf-info .chk.good b { color: var(--good); }
@@ -219,16 +220,16 @@ body.mf-hide .mf-role .peek { display: inline-block; }
 /* …and nothing gives the role away by colour either */
 body.mf-hide:not(.mf-peek) .mf-card, body.mf-hide:not(.mf-peek) .mf-role { --rc: var(--muted); }
 body.mf-hide:not(.mf-peek) .mf-tok.can, body.mf-hide:not(.mf-peek) .mf-tok.picked { --pick: var(--soft); }
-body.mf-hide .mf-tok.mate .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 2px rgba(255,255,255,.12); }
-body.mf-hide.mf-peek .mf-tok.mate .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 3px var(--mf-mafia); }
+body.mf-hide .mf-tok.mate .mf-av { box-shadow: 0 3px 0 var(--ink); }
+body.mf-hide.mf-peek .mf-tok.mate .mf-av { box-shadow: 0 0 0 3.5px var(--mf-mafia), 0 0 0 6px var(--ink); }
 
 /* log: private channels */
-.log li.chat.ch-mafia { background: var(--bad-soft); box-shadow: inset 3px 0 0 var(--mf-mafia); }
-.log li.chat.ch-mafia .chl { color: var(--bad); }
-.log li.chat.ch-dead { background: var(--panel2); box-shadow: inset 3px 0 0 var(--mf-ghost); }
-.log li.chat.ch-dead .chl { color: var(--mf-ghost); }
+.log li.chat.ch-mafia { background: var(--mf-mafia); }
+.log li.chat.ch-mafia .who { color: inherit; }
+.log li.chat.ch-dead { background: var(--mf-ghost); }
+.log li.chat.ch-dead .who { color: inherit; }
 .log li.k-death { color: var(--bad); font-weight: 600; }
-.chch.ch-mafia.on { border-color: var(--mf-mafia); background: var(--bad-soft); }
+.chch.ch-mafia.on { background: var(--mf-mafia); color: var(--ink); }
 
 /* over modal */
 .mf-rb { --rc: var(--mf-villager); font-size: 12.5px; font-weight: 700; color: var(--rc); white-space: nowrap; }
@@ -238,7 +239,7 @@ body.mf-hide.mf-peek .mf-tok.mate .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45
 .mf-roles td:nth-child(2), .mf-roles th:nth-child(2) { text-align: left; }
 .mf-roles td:last-child { color: var(--muted); font-size: 13px; }
 .mf-roles tr.first td:first-child { color: var(--gold); }
-.mf-h3 { margin: 4px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.mf-h3 { margin: 4px 0 8px; font: italic 900 20px/1 var(--serif); text-transform: uppercase; color: var(--text); }
 .mf-story { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; font-size: 13.5px; }
 .mf-story li { display: grid; grid-template-columns: 74px 1fr; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--panel2); line-height: 1.45; }
 .mf-story .when { font-weight: 700; font-size: 12px; color: var(--muted); }
@@ -247,15 +248,15 @@ body.mf-hide.mf-peek .mf-tok.mate .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45
 /* ------------------------------------------------------------ small screens */
 .mf-square.crowded .mf-tok, .mf-square.small .mf-tok { width: 70px; }
 .mf-square.crowded .mf-av, .mf-square.small .mf-av { width: 40px; height: 40px; font-size: 13px; }
-.mf-square.crowded .mf-nm, .mf-square.small .mf-nm { font-size: 11.5px; }
+.mf-square.crowded .mf-nm, .mf-square.small .mf-nm { font-size: 12px; }
 .mf-square.small .mf-orb { width: 66px; height: 66px; }
 .mf-square.small .mf-orb .glyph { font-size: 30px; }
 .mf-square.small .mf-clock { font-size: 24px; }
 .mf-square.small .mf-say { font-size: 13px; }
 .mf-square.portrait .mf-say { max-width: 170px; }
 .mf-square.small .mf-card { padding: 12px; gap: 4px; }
-.mf-square.small .rc-name { font-size: 21px; }
-.mf-square.small .rc-blurb { font-size: 12px; }
+.mf-square.small .rc-name { font-size: 30px; }
+.mf-square.small .rc-blurb { font-size: 13px; }
 .mf-square.small .rc-icon { font-size: 32px; }
 .mf-square.small.crowded .mf-tok { width: 62px; }
 .mf-square.small.crowded .mf-av { width: 36px; height: 36px; }
@@ -264,4 +265,10 @@ body.mf-hide.mf-peek .mf-tok.mate .mf-av { box-shadow: 0 6px 16px rgba(0,0,0,.45
   .mf-line { font-size: 13px; }
   .mf-role { padding: 3px 7px 3px 5px; }
   .mf-role .ic { font-size: 17px; }
+}
+/* a phone on its side: the role card lies down, clear of the button */
+@media (max-height: 520px) and (min-width: 640px) {
+  .mf-center:has(.mf-card) { width: 460px; max-width: 74%; top: 40%; } .mf-center:has(.mf-card) :is(.mf-ttl, .mf-clock) { display: none; }
+  .mf-square .mf-card { width: 100%; grid-template-columns: 64px minmax(0, 1fr); justify-items: start; text-align: left; gap: 2px 14px; padding: 8px 16px 10px; border-top-width: 10px; }
+  .mf-card .rc-icon { grid-row: 1 / span 6; align-self: center; justify-self: center; } .mf-card .rc-kicker { display: none; }
 }

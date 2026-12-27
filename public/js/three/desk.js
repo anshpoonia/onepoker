@@ -1,7 +1,7 @@
 // Inkling's desk: whoever is drawing works on real paper, on a leather blotter, among the mess that
 // comes with it. The paper itself is the page's; this is everything round it. (The pencil that
 // follows the line is in pencil.js, because it has to be in front of the paper.)
-import { T, Stage } from './stage.js';
+import { T, Stage, tint } from './stage.js';
 import { Heap, place } from './heap.js';
 import { craft } from './craft.js';
 
@@ -34,15 +34,12 @@ const THINGS = {
 
 export class View extends Stage {
   constructor(host, opts) {
-    super(host, { bleed: true, breeze: true, mood: 'study', lean: 0.42, far: 2.2, ...opts });
-    this.stuff = craft({ envMapIntensity: 0.9, grain: 0.42, damp: 0.6 });
-    const boards = new Heap().box(0, 0, -6, 5200, 5200, 4, 'plank:#5b3a28');
-    this.wood = new T.Mesh(boards.geometry(), craft({ grain: 0.034, damp: 0, roughness: 0.6, envMapIntensity: 0.6 }));
+    super(host, { bleed: true, mood: 'study', lean: 0.5, far: 1.6, nib: 2, ...opts });
+    this.stuff = craft({ grain: 0.42 });
+    const boards = new Heap().box(0, 0, -6, 5200, 5200, 4, 'plank:#a8683e');
+    this.wood = new T.Mesh(boards.geometry(), craft({ grain: 0.022, outline: false }));
     this.wood.receiveShadow = true;
     this.scene.add(this.wood);
-    this.lampLight = new T.SpotLight('#ffe3b8', 1.7, 0, 0.62, 1, 0);
-    this.scene.add(this.lampLight, this.lampLight.target);
-    this.air('mote', { box: [-700, -420, 20, 700, 420, 300], n: 70 }, { size: 1.5, scatter: 30, color: '#ffdfae', power: 1.5, alpha: 0.45 });
   }
 
   sync() {
@@ -58,7 +55,7 @@ export class View extends Stage {
     const h = new Heap(true);
     const k = Math.max(0.5, Math.min(1.05, this.W / 1500));
     // the blotter, and a few sheets under the one that's being drawn on
-    h.box(b.x, b.y, -3, b.w + 74 * k, b.h + 66 * k, 4, 'leather:#4a2a24').box(b.x, b.y, -1.4, b.w + 62 * k, b.h + 54 * k, 1.4, 'cloth:#3f5a4c');
+    h.box(b.x, b.y, -3, b.w + 74 * k, b.h + 66 * k, 4, `plain:#${tint('--felt3').getHexString()}`).box(b.x, b.y, -1.4, b.w + 62 * k, b.h + 54 * k, 1.4, `plain:#${tint('--felt1').getHexString()}`);
     for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) h.box(b.x + u * (b.w / 2 + 22 * k), b.y + v * (b.h / 2 + 18 * k), 0, 34 * k, 34 * k, 2.4, GOLD);
     for (const [i, t] of [[0, 0.012], [1, -0.009], [2, 0.004]]) h.box(b.x + (i - 1) * 4, b.y - i * 3, i * 0.9 - 0.3, b.w + 6, b.h + 6, 0.8, ['plaster:#ddd3bd', 'plaster:#e9e1cf', 'plaster:#f3eddf'][i], [0, 0, t]);
     // the rest goes wherever there's desk to be seen: just outside the paper, and out to the edges
@@ -82,10 +79,6 @@ export class View extends Stage {
     const m = new T.Mesh(h.geometry(), this.stuff);
     m.castShadow = m.receiveShadow = true;
     this.mess.add(m);
-    if (right > 90) { const x = r + Math.min(right * 0.5, 150 * k) + 24 * k; this.air('steam', [[x, b.y + b.h * 0.12, 50 * k]], { each: 7, life: 4.5, size: 9 * k, grow: 2.4, drift: [2, 3, 17], scatter: 6, color: '#f4ece0', alpha: 0.3 }, this.mess); }
-    this.lampLight.position.set(b.x - b.w * 0.5, b.y + b.h * 0.9, 900);
-    this.lampLight.target.position.set(b.x, b.y, 0);
-    this.lampLight.target.updateMatrixWorld();
     this.shadowy = true;
     this.draw();
   }

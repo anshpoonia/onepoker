@@ -6,23 +6,23 @@ import * as FX from './shaders.js';
 
 const ORBIT_R = [8.4, 12.9, 17.3, 21.7, 26.1];
 const STAR_R = [3.3, 7.0, 10.6];
-const PLANET_R = { ore: 0.92, ice: 0.98, gas: 1.32, throne: 1.45 };
+const PLANET_R = { ore: 1.14, ice: 1.18, gas: 1.42, throne: 1.62 };
 const SURFACE = {
-  ore: [['#5d3524', '#b26a3c', '#ff7a22'], ['#4b3a37', '#a57b5a', '#ff5a1c'], ['#6b2f22', '#c9824a', '#ff9a3a']],
-  ice: [['#d3efff', '#3f97dc', '#134a8c'], ['#c4fbff', '#2fb3cc', '#0c5f80'], ['#dfe6ff', '#5f86ea', '#2438a0']],
-  gas: [['#5b3c8f', '#c79bff', '#ffd1f4'], ['#3d3f96', '#9aa8ff', '#e6d8ff'], ['#7a3a78', '#e79ad8', '#ffe3c2']],
-  throne: [['#33405e', '#7f86a8', '#ffcf7a']],
+  ore: [['#ff8a3c', '#c8402a', '#ffd84a'], ['#f2a04e', '#a84a2c', '#ffe06a'], ['#ff7048', '#9e2f34', '#ffc23a']],
+  ice: [['#8fe8ff', '#3aa4f0', '#ffffff'], ['#a4fff0', '#2cb8d0', '#ffffff'], ['#b8d8ff', '#4f8cf5', '#ffffff']],
+  gas: [['#a566ff', '#e08cff', '#ffe6a8'], ['#8a6cff', '#c79bff', '#ffd0f0'], ['#d85ce0', '#ff9ad8', '#ffe6a8']],
+  throne: [['#ffe2a0', '#2f7fe0', '#ff8a2a']],
 };
-const AIR = { ore: '#ff9a55', ice: '#8fdcff', gas: '#c79bff', throne: '#ffd98a' };
-const NEUTRAL = '#8d97ab';
+const AIR = { ore: '#ffa040', ice: '#8fe8ff', gas: '#d08cff', throne: '#ffd45a' };
+const NEUTRAL = '#b9b4d6', PEN = '#160e1d', PICK = '#ffd23f', PATH = '#8f86d8';
 const TAU = Math.PI * 2;
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), FRONT = new THREE.Vector3(0, 0, 1);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const out = (t) => 1 - (1 - t) ** 3;
 const rnd = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
-const additive = (o) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...o });
+const clear = (o) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, ...o });
 
 export function supported() {
   try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
@@ -35,10 +35,8 @@ export class Scene {
     this.on = on;
     this.lite = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
-    this.gl.autoClear = false;
-    this.gl.toneMapping = THREE.NoToneMapping;
-    this.maxDpr = this.lite ? 1.75 : 1.5;
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false });
+    this.maxDpr = 2;
     this.dpr = Math.min(devicePixelRatio || 1, this.maxDpr);
     this.world = new THREE.Scene();
     this.cam = new THREE.PerspectiveCamera(38, 1, 0.5, 900);
@@ -55,7 +53,6 @@ export class Scene {
     this.spokes = 12;
     this.star = { r: STAR_R[0], death: 0, flash: 0, gone: 0 };
     this.flash = 0;
-    this.dim = 1;
     this.shake = 0;
     this.busy = 0;
     this.act = 0; // id of the cinematic being played
@@ -64,8 +61,9 @@ export class Scene {
     this.tmp = { v: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3(), e: new THREE.Euler() };
     this.uTime = { value: 0 };
     this.uPx = { value: 1 };
+    this.uDot = { value: 5 }; // the printer's dots, in screen pixels
+    this.uAspect = { value: 1 };
     this.uStar = { value: new THREE.Color(1, 0.86, 0.62) };
-    this._lens();
     this._backdrop();
     this._star();
     this._orbits();
@@ -82,40 +80,40 @@ export class Scene {
   _backdrop() {
     const bake = new THREE.Scene();
     const ball = new THREE.SphereGeometry(10, 48, 32);
-    const mat = new THREE.ShaderMaterial({ vertexShader: FX.planetVert, fragmentShader: FX.nebulaFrag, side: THREE.BackSide });
+    const mat = new THREE.ShaderMaterial({ vertexShader: FX.planetVert, fragmentShader: FX.cloudFrag, side: THREE.BackSide });
     bake.add(new THREE.Mesh(ball, mat));
-    this.nebula = new THREE.WebGLCubeRenderTarget(this.lite ? 512 : 1024, { type: THREE.HalfFloatType });
+    this.nebula = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
     new THREE.CubeCamera(0.1, 50, this.nebula).update(this.gl, bake);
     ball.dispose();
     mat.dispose();
     this.skyMat = new THREE.ShaderMaterial({ vertexShader: FX.planetVert, fragmentShader: FX.skyFrag, side: THREE.BackSide, depthWrite: false,
-      uniforms: { uMap: { value: this.nebula.texture }, uFlash: { value: 0 } } });
+      uniforms: { uMap: { value: this.nebula.texture }, uDot: this.uDot } });
     const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 32, 20), this.skyMat);
     sky.renderOrder = -10;
     this.world.add(sky);
-    const n = this.lite ? 1300 : 2800;
+    const n = this.lite ? 380 : 700;
     const pos = [], size = [], tint = [], phase = [];
     for (let i = 0; i < n; i++) {
       const v = new THREE.Vector3().setFromSphericalCoords(420, Math.acos(2 * rnd(i) - 1), TAU * rnd(i + 0.5));
       pos.push(v.x, v.y, v.z);
       const mag = rnd(i + 0.21) ** 9;
-      size.push(1.1 + mag * 4.6);
-      const c = new THREE.Color().setHSL([0.6, 0.58, 0.08, 0.04, 0.11][Math.floor(rnd(i + 0.7) * 5)], 0.6, 0.72).multiplyScalar(0.35 + mag * 3);
+      size.push(mag > 0.5 ? 9 + mag * 13 : 1.4 + mag * 5);
+      const c = new THREE.Color().setHSL([0.6, 0.58, 0.08, 0.04, 0.11][Math.floor(rnd(i + 0.7) * 5)], 0.7, mag > 0.5 ? 0.86 : 0.62);
       tint.push(c.r, c.g, c.b);
       phase.push(rnd(i + 0.33));
     }
     this.world.add(new THREE.Points(this._points({ position: [pos, 3], size: [size, 1], tint: [tint, 3], phase: [phase, 1] }),
-      additive({ vertexShader: FX.dotsVert, fragmentShader: FX.dotsFrag, uniforms: { uTime: this.uTime, uPx: this.uPx } })));
+      clear({ vertexShader: FX.dotsVert, fragmentShader: FX.dotsFrag, uniforms: { uTime: this.uTime, uPx: this.uPx } })));
     // a belt of rubble, for depth
-    const rocks = this.lite ? 170 : 420;
-    this.belt = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.085, 0),
-      new THREE.ShaderMaterial({ vertexShader: FX.shipVert, fragmentShader: FX.rockFrag }), rocks);
+    const rocks = this.lite ? 90 : 170;
+    this.belt = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.11, 0),
+      new THREE.ShaderMaterial({ vertexShader: FX.shipVert, fragmentShader: FX.rockFrag, uniforms: { uGrow: { value: 0 } } }), rocks);
     for (let i = 0; i < rocks; i++) {
       const a = TAU * rnd(i + 0.1), r = 31.5 + 5.5 * rnd(i + 0.2) ** 0.6, s = 0.5 + 2.4 * rnd(i + 0.3) ** 4;
       this.tmp.m.compose(new THREE.Vector3(Math.cos(a) * r, (rnd(i + 0.4) - 0.5) * 1.6, Math.sin(a) * r),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(i, i * 2, i * 3)), new THREE.Vector3(s, s * 0.7, s));
       this.belt.setMatrixAt(i, this.tmp.m);
-      this.belt.setColorAt(i, new THREE.Color(0.20, 0.155, 0.13).multiplyScalar(0.5 + rnd(i + 0.6)));
+      this.belt.setColorAt(i, new THREE.Color('#7a5fc0').multiplyScalar(0.45 + 0.6 * rnd(i + 0.6)));
     }
     this.world.add(this.belt);
   }
@@ -128,13 +126,13 @@ export class Scene {
   }
 
   _star() {
-    const u = (this.starU = { uTime: this.uTime, uDeath: { value: 0 }, uFlash: { value: 0 }, uSize: { value: STAR_R[0] } });
+    const u = (this.starU = { uTime: this.uTime, uDeath: { value: 0 }, uFlash: { value: 0 }, uSize: { value: STAR_R[0] }, uDot: this.uDot });
     this.sun = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64),
-      new THREE.ShaderMaterial({ vertexShader: FX.planetVert, fragmentShader: FX.starFrag(this.lite ? 3 : 5), uniforms: u }));
+      new THREE.ShaderMaterial({ vertexShader: FX.planetVert, fragmentShader: FX.starFrag, uniforms: u }));
     this.world.add(this.sun);
-    this.coronaU = { uTime: this.uTime, uDeath: u.uDeath, uFlash: u.uFlash, uScale: { value: 1 }, uInner: { value: 0.3 } };
+    this.coronaU = { uTime: this.uTime, uDeath: u.uDeath, uFlash: u.uFlash, uScale: { value: 1 }, uInner: { value: 0.3 }, uDot: this.uDot };
     this.corona = new THREE.Mesh(new THREE.PlaneGeometry(2, 2),
-      additive({ vertexShader: FX.quadVert, fragmentShader: FX.coronaFrag, uniforms: this.coronaU }));
+      clear({ vertexShader: FX.quadVert, fragmentShader: FX.coronaFrag, uniforms: this.coronaU }));
     this.corona.frustumCulled = false;
     this.corona.renderOrder = -2;
     this.world.add(this.corona);
@@ -143,9 +141,9 @@ export class Scene {
   _orbits() {
     this.orbits = ORBIT_R.map((r) => {
       const w = 1.05;
-      const u = { uTime: this.uTime, uR: { value: r }, uW: { value: w }, uMarks: { value: 12 }, uAlpha: { value: 0.5 }, uTurn: { value: 0 }, uGlow: { value: 0 },
-        uColor: { value: new THREE.Color('#7f93c8') } };
-      const mesh = new THREE.Mesh(new THREE.RingGeometry(r - w, r + w, 192, 1), additive({ vertexShader: FX.flatVert, fragmentShader: FX.orbitFrag, uniforms: u, side: THREE.DoubleSide }));
+      const u = { uTime: this.uTime, uR: { value: r }, uW: { value: w }, uMarks: { value: 12 }, uAlpha: { value: 0.75 }, uTurn: { value: 0 }, uGlow: { value: 0 },
+        uColor: { value: new THREE.Color(PATH) }, uDot: this.uDot };
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(r - w, r + w, 192, 1), clear({ vertexShader: FX.flatVert, fragmentShader: FX.orbitFrag, uniforms: u, side: THREE.DoubleSide }));
       mesh.rotation.x = Math.PI / 2; // +mark runs clockwise seen from above, like a clock
       this.world.add(mesh);
       return { mesh, u, r };
@@ -163,17 +161,21 @@ export class Scene {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     this.fleetMax = 420;
-    this.fleet = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ vertexShader: FX.shipVert, fragmentShader: FX.shipFrag, side: THREE.DoubleSide }), this.fleetMax);
+    this.fleet = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ vertexShader: FX.shipVert, fragmentShader: FX.shipFrag, side: THREE.DoubleSide, uniforms: { uGrow: { value: 0 } } }), this.fleetMax);
+    this.fleetInk = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ vertexShader: FX.shipVert, fragmentShader: FX.outlineFrag, side: THREE.BackSide,
+      uniforms: { uGrow: { value: 0.055 }, uColor: { value: new THREE.Color(PEN) } } }), 1);
     this.fleet.setColorAt(0, new THREE.Color(1, 1, 1));
-    this.fleet.frustumCulled = false;
-    this.world.add(this.fleet);
+    this.fleetInk.instanceMatrix = this.fleet.instanceMatrix; // the same ships, drawn a little bigger in ink
+    this.fleetInk.instanceColor = this.fleet.instanceColor;
+    this.fleet.frustumCulled = this.fleetInk.frustumCulled = false;
+    this.world.add(this.fleetInk, this.fleet);
     this.flights = new Set(); // fleets on their way during a cinematic
   }
 
   // ============================================================== the sky
   /** Lay out a new set of worlds (a new game, or the lobby's display sky). */
   build(worlds, spokes, colors) {
-    for (const p of this.planets) { this.world.remove(p.group); p.group.traverse((o) => { if (o !== p.ball) o.geometry?.dispose?.(); o.material?.dispose?.(); }); }
+    for (const p of this.planets) { this.world.remove(p.group); p.group.traverse((o) => { if (o !== p.ball && o !== p.pen) o.geometry?.dispose?.(); o.material?.dispose?.(); }); }
     this.ballGeo ||= new THREE.SphereGeometry(1, this.lite ? 40 : 64, this.lite ? 28 : 44);
     this.airGeo ||= new THREE.SphereGeometry(1.36, 32, 22);
     this.spokes = spokes;
@@ -198,34 +200,31 @@ export class Scene {
 
   _planet(w) {
     const seed = rnd(w.id * 3.17 + w.mark), set = SURFACE[w.kind][Math.floor(seed * SURFACE[w.kind].length)];
-    const r = PLANET_R[w.kind] * (0.9 + 0.22 * rnd(w.id + 0.61));
+    const r = PLANET_R[w.kind] * (0.9 + 0.22 * rnd(w.id + 0.61)) * (this.lite ? 1.22 : 1);
     const col = (h) => new THREE.Color(h);
     const u = { uTime: this.uTime, uSeed: { value: seed * 9 }, uOwned: { value: 0 }, uHot: { value: 0 }, uBurn: { value: 0 }, uFocus: { value: 0 },
-      uA: { value: col(set[0]) }, uB: { value: col(set[1]) }, uC: { value: col(set[2]) }, uOwner: { value: col(NEUTRAL) }, uStar: this.uStar };
+      uA: { value: col(set[0]) }, uB: { value: col(set[1]) }, uC: { value: col(set[2]) }, uOwner: { value: col(NEUTRAL) }, uStar: this.uStar, uDot: this.uDot };
     // identical shader text means three.js compiles each kind of planet just once
-    const ball = new THREE.Mesh(this.ballGeo, new THREE.ShaderMaterial({ vertexShader: FX.planetVert, fragmentShader: FX.planetFrag(w.kind, this.lite ? 3 : 5), uniforms: u }));
+    const ball = new THREE.Mesh(this.ballGeo, new THREE.ShaderMaterial({ vertexShader: FX.planetVert, fragmentShader: FX.planetFrag(w.kind), uniforms: u }));
     ball.scale.setScalar(r);
     ball.rotation.set((rnd(w.id + 0.8) - 0.5) * 0.9, seed * TAU, 0);
-    const airU = { uColor: { value: col(AIR[w.kind]).multiplyScalar(0.75) }, uR: { value: r }, uPower: { value: w.kind === 'gas' ? 0.8 : 1 }, uBurn: u.uBurn };
-    const air = new THREE.Mesh(this.airGeo, additive({ vertexShader: FX.planetVert, fragmentShader: FX.airFrag, uniforms: airU, side: THREE.BackSide }));
-    air.scale.setScalar(r);
+    const pen = new THREE.Mesh(this.ballGeo, new THREE.ShaderMaterial({ vertexShader: FX.planetVert, fragmentShader: FX.outlineFrag, side: THREE.BackSide, uniforms: { uColor: { value: col(PEN) } } }));
     const group = new THREE.Group();
-    group.add(ball, air);
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(r * 1.62, 0.035, 6, 72), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true }));
+    group.add(ball, pen);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(r * 1.62, 0.075, 8, 72), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    halo.add(new THREE.Mesh(new THREE.TorusGeometry(r * 1.62, 0.16, 8, 72), new THREE.MeshBasicMaterial({ color: PEN, side: THREE.BackSide })));
     halo.rotation.x = Math.PI / 2;
     halo.visible = false;
     group.add(halo);
+    let rings = null;
     if (w.kind === 'gas' && seed > 0.45) {
-      const rings = new THREE.Mesh(new THREE.RingGeometry(r * 1.32, r * 1.95, 80, 1), additive({ vertexShader: FX.flatVert, side: THREE.DoubleSide,
+      rings = new THREE.Mesh(new THREE.RingGeometry(r * 1.32, r * 1.95, 80, 1), clear({ vertexShader: FX.flatVert, side: THREE.DoubleSide,
         uniforms: { uR: { value: r }, uC: u.uC, uBurn: u.uBurn, uStar: this.uStar },
-        fragmentShader: `uniform float uR, uBurn; uniform vec3 uC, uStar; varying vec2 vP;
-          void main(){ float x = (length(vP) / uR - 1.32) / 0.63; float b = 0.45 + 0.55 * sin(x * 38.0) * sin(x * 13.0 + 2.0);
-          gl_FragColor = vec4(uC * uStar * b * smoothstep(0.0, 0.08, x) * smoothstep(1.0, 0.8, x) * 0.42 * (1.0 - uBurn), 1.0); }` }));
-      rings.rotation.set(Math.PI / 2 - 0.42, 0.25, 0);
+        fragmentShader: FX.saturnFrag }));
       group.add(rings);
     }
     this.world.add(group);
-    return { id: w.id, w, r, u, ball, air, airU, halo, group, lift: (rnd(w.id + 0.44) - 0.5) * 0.7, spin: 0.05 + 0.08 * seed, pos: new THREE.Vector3(),
+    return { id: w.id, w, r, u, ball, pen, rings, halo, group, lift: (rnd(w.id + 0.44) - 0.5) * 0.7, spin: 0.05 + 0.08 * seed, pos: new THREE.Vector3(),
       owner: null, ships: 0, shown: 0, structure: null, prop: null, gone: false };
   }
 
@@ -240,7 +239,7 @@ export class Scene {
       p.u.uOwner.value.copy(owner == null ? new THREE.Color(NEUTRAL) : this.colors[owner]);
       p.u.uOwned.value = owner == null ? 0 : 1;
       p.halo.visible = owner != null;
-      if (owner != null) p.halo.material.color.copy(this.colors[owner]).multiplyScalar(1.5);
+      if (owner != null) p.halo.material.color.copy(this.colors[owner]);
       if (p.prop) { this._undress(p); }
     }
     p.ships = ships;
@@ -263,15 +262,15 @@ export class Scene {
     const node = new THREE.Group(), r = p.r, tint = p.owner == null ? new THREE.Color(NEUTRAL) : this.colors[p.owner];
     const uIn = { value: 1 };
     const u = { uTime: this.uTime, uIn, uColor: { value: tint.clone().lerp(new THREE.Color(1, 1, 1), 0.15) } };
-    const metal = (k = 1) => new THREE.MeshBasicMaterial({ color: tint.clone().lerp(new THREE.Color(1, 1, 1), 0.35).multiplyScalar(k) });
+    const metal = (k = 1) => new THREE.MeshBasicMaterial({ color: k > 1 ? tint.clone().lerp(new THREE.Color(1, 1, 1), 0.3) : tint.clone().multiplyScalar(0.55) });
     if (kind === 'bastion') {
-      const shield = new THREE.Mesh(this.airGeo.clone(), additive({ vertexShader: FX.planetVert, fragmentShader: FX.shieldFrag, uniforms: u }));
+      const shield = new THREE.Mesh(this.airGeo.clone(), clear({ vertexShader: FX.planetVert, fragmentShader: FX.shieldFrag, uniforms: u }));
       shield.scale.setScalar(r * 0.98);
       node.add(shield);
     } else if (kind === 'gate') {
       const arch = new THREE.Group();
       arch.add(new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.07, 8, 64), metal(1.5)));
-      arch.add(new THREE.Mesh(new THREE.CircleGeometry(1.72, 48), additive({ vertexShader: FX.flatVert, fragmentShader: FX.portalFrag, uniforms: u, side: THREE.DoubleSide })));
+      arch.add(new THREE.Mesh(new THREE.CircleGeometry(1.72, 48), clear({ vertexShader: FX.flatVert, fragmentShader: FX.portalFrag, uniforms: u, side: THREE.DoubleSide })));
       for (let i = 0; i < 6; i++) {
         const fin = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.34, 0.16), metal(0.7));
         fin.position.set(Math.cos(i / 6 * TAU) * 1.84, Math.sin(i / 6 * TAU) * 1.84, 0);
@@ -282,7 +281,7 @@ export class Scene {
       node.add(arch);
       node.userData.face = true;
     } else if (kind === 'siphon') {
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.17, 1.7, 14, 1, true), additive({
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.17, 1.7, 14, 1, true), clear({
         vertexShader: 'varying vec2 vUv2; void main(){ vUv2 = vec2(uv.y, uv.x * 2.0 - 1.0); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: FX.columnFrag, side: THREE.DoubleSide, uniforms: { ...u, uColor: { value: new THREE.Color(AIR[p.w.kind]) } } }));
       beam.position.y = r + 0.72;
@@ -296,8 +295,8 @@ export class Scene {
     } else {
       const lens = new THREE.Group();
       lens.add(new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 8, 40), metal(1.7)));
-      const glass = new THREE.Mesh(new THREE.SphereGeometry(0.54, 24, 16), additive({ vertexShader: FX.planetVert, uniforms: u,
-        fragmentShader: 'uniform float uIn, uTime; uniform vec3 uColor; varying vec3 vObj, vN, vW, vC; void main(){ vec3 V = normalize(cameraPosition - vW); float f = clamp(1.0 - abs(dot(vN, V)), 0.0, 1.0); gl_FragColor = vec4((uColor * pow(f, 1.5) * 1.2 + vec3(1.0, 0.95, 0.8) * pow(1.0 - f, 9.0) * (1.1 + 0.4 * sin(uTime * 2.0))) * uIn, 1.0); }' }));
+      const glass = new THREE.Mesh(new THREE.SphereGeometry(0.54, 24, 16), clear({ vertexShader: FX.planetVert, uniforms: u,
+        fragmentShader: FX.glassFrag }));
       glass.scale.z = 0.3;
       lens.add(glass);
       for (let i = 0; i < 3; i++) {
@@ -355,8 +354,8 @@ export class Scene {
     this.laneSpec = list;
     this.clearLanes();
     for (const l of list) {
-      const mesh = this._ribbon(this._arc(this.spot(l.from), this.spot(l.to), l.mode ? 1.8 : 0.7), l.color, l.mode ? 0.16 : 0.07, l.mode);
-      mesh.material.uniforms.uAlpha.value = l.mode ? 1.25 : 0.7;
+      const mesh = this._ribbon(this._arc(this.spot(l.from), this.spot(l.to), l.mode ? 1.8 : 0.7), l.color, l.mode ? 0.24 : 0.12, l.mode);
+      mesh.material.uniforms.uAlpha.value = l.mode ? 1 : 0.8;
       this.lanes.push(mesh);
     }
   }
@@ -379,7 +378,7 @@ export class Scene {
     }
     const g = this._points({ position: [pos, 3], tangent3: [tan, 3], side: [side, 1], along: [along, 1] });
     g.setIndex(idx);
-    const m = new THREE.Mesh(g, additive({ vertexShader: FX.ribbonVert, fragmentShader: FX.ribbonFrag, side: THREE.DoubleSide,
+    const m = new THREE.Mesh(g, clear({ vertexShader: FX.ribbonVert, fragmentShader: FX.ribbonFrag, side: THREE.DoubleSide,
       uniforms: { uTime: this.uTime, uAspect: this.uAspect, uWidth: { value: width }, uMode: { value: mode }, uP: { value: 0 }, uAlpha: { value: 1 },
         uLen: { value: curve.getLength() }, uColor: { value: new THREE.Color(color) } } }));
     m.frustumCulled = false;
@@ -400,8 +399,8 @@ export class Scene {
     const g = new THREE.PlaneGeometry(len, width * 2, 1, 1);
     g.rotateX(-Math.PI / 2);
     g.translate(len / 2, 0, 0);
-    const m = new THREE.Mesh(g, additive({ vertexShader: FX.beamVert, fragmentShader: FX.beamFrag, side: THREE.DoubleSide,
-      uniforms: { uTime: this.uTime, uColor: { value: new THREE.Color(color) }, uPower: { value: power }, uReach: { value: reach * 1.1 }, uSeed: { value: mark } } }));
+    const m = new THREE.Mesh(g, clear({ vertexShader: FX.beamVert, fragmentShader: FX.beamFrag, side: THREE.DoubleSide,
+      uniforms: { uTime: this.uTime, uColor: { value: new THREE.Color(color) }, uPower: { value: power }, uReach: { value: reach * 1.1 }, uSeed: { value: mark }, uDot: this.uDot } }));
     m.rotation.y = -this.angle(mark);
     m.renderOrder = 2;
     this.world.add(m);
@@ -412,7 +411,7 @@ export class Scene {
   hintTurns(ways, color) {
     this.orbits.forEach((o, i) => {
       o.u.uTurn.value = ways[i] || 0;
-      o.u.uColor.value.set(ways[i] ? color : '#7f93c8');
+      o.u.uColor.value.set(ways[i] ? color : PATH);
     });
   }
 
@@ -448,14 +447,14 @@ export class Scene {
     }
     const u = { uT: { value: 0 }, uPx: this.uPx, uDrag: { value: drag } };
     const pts = new THREE.Points(this._points({ position: [pos, 3], vel: [vel, 3], tint: [tint, 3], size: [sz, 1] }),
-      additive({ vertexShader: FX.burstVert, fragmentShader: FX.burstFrag, uniforms: u }));
+      clear({ vertexShader: FX.burstVert, fragmentShader: FX.burstFrag, uniforms: u }));
     pts.position.copy(at);
     this._bit(pts, secs, (t) => { u.uT.value = t; });
   }
 
   ring(at, color, radius = 4, secs = 0.8) {
     const u = { uT: { value: 0 }, uColor: { value: new THREE.Color(color) } };
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), additive({ vertexShader: FX.flatVert, fragmentShader: FX.ringFrag, uniforms: u, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), clear({ vertexShader: FX.flatVert, fragmentShader: FX.ringFrag, uniforms: u, side: THREE.DoubleSide }));
     m.rotation.x = -Math.PI / 2;
     m.position.copy(at);
     m.scale.setScalar(radius);
@@ -519,7 +518,7 @@ export class Scene {
       const ways = [0, 0, 0, 0, 0];
       for (const [, o, way] of R.turns) ways[o] += way;
       const pushers = Object.fromEntries(R.turns.map(([s, o]) => [o, s]));
-      this.orbits.forEach((o, i) => { o.u.uTurn.value = Math.sign(ways[i]) * 1.4; o.u.uColor.value.set(pushers[i] != null ? col(pushers[i]) : '#7f93c8'); });
+      this.orbits.forEach((o, i) => { o.u.uTurn.value = Math.sign(ways[i]) * 1.4; o.u.uColor.value.set(pushers[i] != null ? col(pushers[i]) : PATH); });
       const sky = b.turned.map((t, o) => t + info.drift[o] + R.spin[o]);
       await this.glide(sky, b.burned, 2500 * quick);
       this.hintTurns([]);
@@ -569,7 +568,7 @@ export class Scene {
       void s;
     }
     await Promise.all(R.moves.map(([s, a, b, n], i) => {
-      const curve = this._arc(this.spot(a), this.spot(b), 2.2), trail = this._ribbon(curve, col(s), 0.24, 2);
+      const curve = this._arc(this.spot(a), this.spot(b), 2.2), trail = this._ribbon(curve, col(s), 0.36, 2);
       const f = { curve, trail, n: clamp(n < 0 ? 3 : n, 1, 9), color: col(s), t: 0 };
       this.flights.add(f);
       return this.wait(Math.min(350, i * 60)).then(() => this.tween(1650, (t) => { f.t = ease(t); trail.material.uniforms.uP.value = f.t; })).then(() => this._land(f));
@@ -639,7 +638,7 @@ export class Scene {
     const doomed = this.planets.filter((p) => R.burned.includes(p.id));
     for (const p of doomed) this.wait(300 + 500 * rnd(p.id)).then(() => { if (live()) this.burst(p.pos, ['#ff8a3c', '#ffd27a', '#ff4a1c'], { n: 90, speed: 4.5, secs: 1.8, size: 5, drag: 1.2 }); });
     for (const [s, a, b] of R.escapes) {
-      const curve = this._arc(this.spot(a), this.spot(b), 2.5), trail = this._ribbon(curve, this.colors[s], 0.24, 2);
+      const curve = this._arc(this.spot(a), this.spot(b), 2.5), trail = this._ribbon(curve, this.colors[s], 0.36, 2);
       const f = { curve, trail, n: 2, color: this.colors[s], t: 0 };
       this.flights.add(f);
       this.tween(1500, (t) => { f.t = ease(t); trail.material.uniforms.uP.value = f.t; }).then(() => this._land(f));
@@ -659,8 +658,8 @@ export class Scene {
     if (!live()) return;
     this.star.gone = 1;
     this.shake = 2.6;
-    const u = { uT: { value: 0 }, uTime: this.uTime };
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 40), additive({ vertexShader: FX.planetVert, fragmentShader: FX.shellFrag, uniforms: u, side: THREE.DoubleSide }));
+    const u = { uT: { value: 0 }, uTime: this.uTime, uDot: this.uDot };
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 40), clear({ vertexShader: FX.planetVert, fragmentShader: FX.shellFrag, uniforms: u, side: THREE.DoubleSide }));
     this._bit(shell, 3.4, (t) => { u.uT.value = t; shell.scale.setScalar(1 + out(t) * 62); });
     this.burst(new THREE.Vector3(), ['#ffffff', '#ffb98a', '#ff6fa8', '#8fd0ff'], { n: 900, speed: 42, secs: 3.2, size: 7, drag: 1.0 });
     this.ring(new THREE.Vector3(), '#ffffff', 60, 2.2);
@@ -689,7 +688,7 @@ export class Scene {
     this.cam.setViewOffset(w, h, this.shift.x, this.shift.y, w, h);
     this.uAspect.value = this.cam.aspect;
     this.uPx.value = this.dpr * (h / 760) ** 0.5;
-    this._sizeLens(Math.round(w * this.dpr), Math.round(h * this.dpr));
+    this.uDot.value = this.dpr * clamp(h / 200, 3.4, 4.6);
     this._frame();
     if (!this.settled) { this.settled = true; this.look.dist = this.fit * 1.25; }
     else { this.step(0); this._draw(); } // resizing wipes the canvas: don't leave it black until the next frame
@@ -699,7 +698,7 @@ export class Scene {
   _frame() {
     if (!this.touched) {
       const w = this.w - this.inset.l - this.inset.r, h = this.h - this.inset.t - this.inset.b;
-      this.aim.phi = Math.acos(clamp((h - 50) / Math.max(1, w), 0.68, w > 440 ? 0.8 : 0.94));
+      this.aim.phi = Math.acos(clamp((h - 50) / Math.max(1, w), h < 260 ? 0.5 : 0.68, w > 440 ? 0.8 : 0.94));
     }
     this.fit = this._fit();
     if (!this.touched) this.aim.dist = this.fit;
@@ -707,7 +706,7 @@ export class Scene {
 
   /** How far back the camera must be for the whole system to fit, labels included. */
   _fit() {
-    const w = Math.max(160, this.w - this.inset.l - this.inset.r) / this.h, h = Math.max(150, this.h - this.inset.t - this.inset.b - 62) / this.h;
+    const w = Math.max(160, this.w - this.inset.l - this.inset.r) / this.h, h = Math.max(150, this.h - this.inset.t - this.inset.b - (this.h < 460 ? 34 : 62)) / this.h;
     const tan = Math.tan((this.cam.fov * Math.PI) / 360), R = ORBIT_R[4] + 1.6, c = R * Math.cos(this.aim.phi), s = R * Math.sin(this.aim.phi);
     const near = (d) => c / (d - s) / tan, far = (d) => c / (d + s) / tan; // the ring's near and far edge, in half screen heights
     let lo = R * 1.1, hi = 400;
@@ -815,74 +814,18 @@ export class Scene {
     return best ? best.id : null;
   }
 
-  // ============================================================== the lens
-  _lens() {
-    this.uAspect = { value: 1 };
-    const type = THREE.HalfFloatType, opt = { type, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type, samples: this.lite ? 2 : 4 });
-    this.mips = Array.from({ length: this.lite ? 5 : 6 }, () => new THREE.WebGLRenderTarget(4, 4, opt));
-    this.rayRt = new THREE.WebGLRenderTarget(4, 4, opt);
-    const tri3 = this._points({ position: [[-1, -1, 0, 3, -1, 0, -1, 3, 0], 3], uv: [[0, 0, 2, 0, 0, 2], 2] });
-    this.passMesh = new THREE.Mesh(tri3);
-    this.passMesh.frustumCulled = false;
-    this.passScene = new THREE.Scene();
-    this.passScene.add(this.passMesh);
-    this.passCam = new THREE.Camera();
-    const pass = (frag, uniforms, extra) => new THREE.ShaderMaterial({ vertexShader: FX.passVert, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, ...extra });
-    this.down = pass(FX.downFrag, { tMap: { value: null }, uTexel: { value: new THREE.Vector2() }, uCut: { value: 0 } });
-    this.up = pass(FX.upFrag, { tMap: { value: null }, uTexel: { value: new THREE.Vector2() }, uGain: { value: 1 } }, { transparent: true, blending: THREE.AdditiveBlending });
-    this.rays = pass(FX.raysFrag, { tMap: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunR: { value: 0.1 }, uAsp: this.uAspect });
-    this.film = pass(FX.filmFrag, { tMap: { value: null }, tBloom: { value: null }, tRays: { value: null }, uTime: this.uTime, uBloom: { value: 0.5 }, uRays: { value: 0.9 },
-      uFlash: { value: 0 }, uDim: { value: 1 }, uSize: { value: new THREE.Vector2() } });
-  }
-
-  _sizeLens(w, h) {
-    this.rt.setSize(w, h);
-    let [a, b] = [w, h];
-    for (const m of this.mips) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); m.setSize(a, b); }
-    this.rayRt.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2));
-    this.film.uniforms.uSize.value.set(w, h);
-  }
-
-  _pass(mat, to) {
-    this.passMesh.material = mat;
-    this.gl.setRenderTarget(to);
-    this.gl.render(this.passScene, this.passCam);
-  }
-
   _draw() {
-    const gl = this.gl;
-    gl.setRenderTarget(this.rt);
-    gl.clear();
-    gl.render(this.world, this.cam);
-    const d = this.down.uniforms, u = this.up.uniforms;
-    let src = this.rt;
-    this.mips.forEach((m, i) => {
-      d.tMap.value = src.texture;
-      d.uTexel.value.set(1 / src.width, 1 / src.height);
-      d.uCut.value = i === 0 ? 0.72 : 0;
-      this._pass(this.down, m);
-      src = m;
-    });
-    const sun = this.tmp.v.set(0, 0, 0).project(this.cam);
-    this.rays.uniforms.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5);
-    this.rays.uniforms.uSunR.value = this.star.r / (2 * Math.tan((this.cam.fov * Math.PI) / 360) * this.cam.position.length());
-    this.rays.uniforms.tMap.value = this.mips[1].texture;
-    this._pass(this.rays, this.rayRt);
-    for (let i = this.mips.length - 1; i > 0; i--) {
-      u.tMap.value = this.mips[i].texture;
-      u.uTexel.value.set(0.5 / this.mips[i].width, 0.5 / this.mips[i].height);
-      u.uGain.value = 0.82;
-      this._pass(this.up, this.mips[i - 1]);
-    }
-    const f = this.film.uniforms;
-    f.tMap.value = this.rt.texture;
-    f.tBloom.value = this.mips[0].texture;
-    f.tRays.value = this.rayRt.texture;
-    f.uFlash.value = clamp(this.flash, 0, 1);
-    f.uDim.value = this.dim;
-    f.uRays.value = this.star.gone ? 0 : 0.75;
-    this._pass(this.film, null);
+    this.veil ||= (() => {
+      const m = new THREE.Mesh(this._points({ position: [[-1, -1, 0, 3, -1, 0, -1, 3, 0], 3] }),
+        clear({ vertexShader: FX.passVert, fragmentShader: FX.veilFrag, uniforms: { uFlash: { value: 0 } }, depthTest: false }));
+      m.frustumCulled = false;
+      m.renderOrder = 99;
+      this.world.add(m);
+      return m;
+    })();
+    this.veil.material.uniforms.uFlash.value = clamp(this.flash, 0, 1);
+    this.veil.visible = this.flash > 0.004;
+    this.gl.render(this.world, this.cam);
   }
 
   // ============================================================== every frame
@@ -922,11 +865,10 @@ export class Scene {
     this.starU.uDeath.value = ember ? 0 : S.death;
     this.starU.uFlash.value = ember ? 1.4 + 0.3 * Math.sin(this.time * 9) : S.flash;
     this.starU.uSize.value = size;
-    const reach = ember ? 7 : size * 2.3 + 7;
+    const reach = ember ? 5 : size * 1.5 + 6;
     this.coronaU.uScale.value = reach;
     this.coronaU.uInner.value = (size / reach) * 0.97;
     this.uStar.value.setRGB(1, 0.86 - 0.26 * S.death, 0.62 - 0.34 * S.death);
-    this.skyMat.uniforms.uFlash.value = this.flash;
     this.belt.rotation.y = -this.time * 0.006;
     if (this.showing) {
       if (!this.touched) this.aim.theta += dt * 0.035;
@@ -939,7 +881,7 @@ export class Scene {
     this.orbits.forEach((o, i) => {
       const want = o.want || 0, dead = ORBIT_R[i] < S.r + 1.6 ? 0 : 1;
       o.u.uGlow.value += (want * 0.8 - o.u.uGlow.value) * Math.min(1, dt * 8);
-      o.u.uAlpha.value += (0.5 * dead - o.u.uAlpha.value) * Math.min(1, dt * 4);
+      o.u.uAlpha.value += (0.75 * dead - o.u.uAlpha.value) * Math.min(1, dt * 4);
     });
     let n = 0;
     const put = (pos, dir, scale, color) => {
@@ -950,15 +892,28 @@ export class Scene {
       this.fleet.setMatrixAt(n, this.tmp.m);
       this.fleet.setColorAt(n++, color);
     };
-    const pos = new THREE.Vector3(), dir = new THREE.Vector3();
+    const pos = new THREE.Vector3(), dir = new THREE.Vector3(), gold = (this.gold ||= new THREE.Color(PICK));
+    const unit = (2 * Math.tan((this.cam.fov * Math.PI) / 360)) / Math.max(1, this.h); // world units per pixel, one unit away
+    const eye = (this.eye ||= new THREE.Vector3()), across = (this.across ||= new THREE.Vector3());
     for (const p of this.planets) {
       if (p.gone) continue;
+      if (p.rings) { // always the same slim, tilted ring, from wherever you look: never a circle round the planet
+        eye.copy(this.cam.position).sub(p.pos).normalize();
+        across.crossVectors(UP, eye).normalize();
+        dir.crossVectors(eye, across).addScaledVector(across, 0.32).normalize().multiplyScalar(0.93).addScaledVector(eye, 0.36);
+        p.rings.quaternion.setFromUnitVectors(FRONT, dir.normalize());
+      }
       p.ball.rotation.y += dt * p.spin;
       const goal = (p.focus || 0) + (p.pop || 0) * 2.5;
       p.pop = Math.max(0, (p.pop || 0) - dt * 1.6);
       p.u.uFocus.value += (goal - p.u.uFocus.value) * Math.min(1, dt * 9);
       p.u.uHot.value = 1 - clamp((ORBIT_R[p.w.orbit] - S.r - 2) / 9, 0, 1);
-      p.halo.material.opacity = 0.9 * (1 - p.u.uBurn.value);
+      // the pen line keeps its width on screen however far away the world is, and turns gold when the world is lit up
+      const near = this.cam.position.distanceTo(p.pos) * unit, f = Math.min(1, p.u.uFocus.value);
+      p.pen.scale.setScalar(p.r + near * (1.9 + 2.6 * f));
+      p.pen.visible = p.u.uBurn.value < 0.03;
+      p.pen.material.uniforms.uColor.value.set(PEN).lerp(gold, clamp(f * 2.2 - 0.2, 0, 1));
+      p.halo.visible = p.owner != null && p.u.uBurn.value < 0.4;
       p.halo.scale.setScalar(1 + p.u.uFocus.value * 0.06);
       if (p.prop) {
         const node = p.prop.node, lens = node.userData.lens;
@@ -972,7 +927,7 @@ export class Scene {
         const a = (i / count) * TAU + this.time * 0.34 + p.id, y = Math.sin(a * 2 + p.id) * 0.07;
         pos.set(Math.cos(a) * rad, y, Math.sin(a) * rad).add(p.pos);
         dir.set(-Math.sin(a), 0, Math.cos(a));
-        put(pos, dir, 0.95 * (1 - p.u.uBurn.value), this.colors[p.owner]);
+        put(pos, dir, 1.75 * (1 - p.u.uBurn.value), this.colors[p.owner]);
       }
     }
     for (const f of this.flights) {
@@ -980,10 +935,10 @@ export class Scene {
       for (let i = 0; i < f.n; i++) {
         const row = Math.ceil(i / 2), t = clamp(f.t - row * 0.022, 0.0005, 0.9995);
         f.curve.getPoint(t, pos).addScaledVector(side, (i % 2 ? 1 : -1) * row * 0.34);
-        put(pos, f.curve.getTangent(t, dir), 1.35, f.color);
+        put(pos, f.curve.getTangent(t, dir), 1.8, f.color);
       }
     }
-    this.fleet.count = n;
+    this.fleet.count = this.fleetInk.count = n;
     this.fleet.instanceMatrix.needsUpdate = true;
     if (this.fleet.instanceColor) this.fleet.instanceColor.needsUpdate = true;
   }
@@ -1012,7 +967,7 @@ export class Scene {
     for (const [k, f] of Object.entries(this.handlers)) this.canvas.removeEventListener(k, f);
     for (const t of this.tweens) t.stop();
     this.world.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
-    for (const r of [this.rt, this.rayRt, this.nebula, ...this.mips]) r.dispose();
+    this.nebula.dispose();
     this.gl.dispose();
     this.gl.forceContextLoss();
   }

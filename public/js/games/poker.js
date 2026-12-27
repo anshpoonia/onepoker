@@ -37,7 +37,6 @@ const TABLE_HTML = `
     <div class="table" id="table">
       <div class="rail"></div>
       <div class="felt">
-        <div class="felt-mark">Felt</div>
         <div class="center">
           <div class="pot" id="pot"></div>
           <div class="board" id="board"></div>
@@ -87,7 +86,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  P.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, chips: '.chip-ico', puck: '#dealer-btn', seats: '#seats .seat', cards: { '#board .card': 'flat', '.seat-cards .card': 'seat' } });
+  P.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, chips: { '#pot .chip-ico': 'left', '#bets .chip-ico': 'above' }, puck: '#dealer-btn' });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
   document.body.classList.toggle('pk-keep', !!c.storage.get('felt.keepFolded', true));
   const slider = $('#raise-slider');
@@ -351,8 +350,7 @@ function renderTable(st) {
 // Where each bet lies. On a phone the table is too narrow for bets beside the
 // pot and the board, so those slide down below the cards, one under another.
 function betSpots(n, amounts, seated) {
-  const lean = $('#table').lean?.tilt; // seen from a chair, cards lie further in, and your own stand in front of you
-  const spots = amounts.map((_, k) => seatPoint(k, n, P.portrait ? 0.5 : !lean ? 0.58 : k === 0 && seated ? 0.34 : 0.46));
+  const spots = amounts.map((_, k) => seatPoint(k, n, P.portrait ? 0.5 : 0.56));
   if (!P.portrait) return spots;
   const box = $('#table').getBoundingClientRect();
   const pc = (px) => (px / box.height) * 100;
@@ -675,7 +673,8 @@ export function layout() {
   if (!wrap || !table) return;
   const { w, portrait } = fitTable(wrap, table);
   const inner = (w - 28) * (portrait ? 0.94 : 0.5);
-  const cw = Math.max(26, Math.min(66, (inner - 24) / 5));
+  const most = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cw-board')) || 78;
+  const cw = Math.max(34, Math.min(most, (inner - 32) / 5));
   table.style.setProperty('--cw-board', `${cw}px`);
   if (portrait !== P.portrait) {
     P.portrait = portrait;

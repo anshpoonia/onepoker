@@ -1,7 +1,7 @@
 // Tycoon's board as a model city on a table: tiles with a band of enamel, a plot behind every
 // square where houses and towers go up, stations, a bazaar, a park in the middle and a toy train
 // that never stops. The page still does the writing; the tokens and dice are the shared ones.
-import { T, ease } from './stage.js';
+import { T, ease, tint } from './stage.js';
 import { Heap, place, shade } from './heap.js';
 import { craft } from './craft.js';
 import { cone, cottage, drum, gable, panes, plant, strip, wall } from './land.js';
@@ -100,8 +100,8 @@ function plot(h, level, c, flags, mort, seed) {
 
 export class View extends Mirror {
   constructor(host, opts) {
-    super(host, { ...opts, table: 'city', mood: 'study' });
-    this.scenery = craft({ envMapIntensity: 0.7, glow: 2.6, damp: 0.7 });
+    super(host, { ...opts, table: 'city', breeze: true });
+    this.scenery = craft({ glow: 2.6 });
     this.lots = new Map();
   }
 
@@ -115,24 +115,20 @@ export class View extends Mirror {
   /** The table, the board, and everything on it that never changes. */
   lay() {
     const el = this.host.querySelector('.ty-board');
-    if (el.lean) this.setLens(el.lean.tilt, el.lean.distance);
     this.resize();
     const [w, h_] = [el.offsetWidth, el.offsetHeight];
-    const b = { x: el.offsetLeft + w / 2 - this.w / 2, y: this.h / 2 - el.offsetTop - h_ / 2 + (el.lean?.up || 0), w, h: h_ };
+    const b = { x: el.offsetLeft + w / 2 - this.w / 2, y: this.h / 2 - el.offsetTop - h_ / 2 , w, h: h_ };
     this.size = b;
     const names = (this.data?.spaces || []).map((s) => s.k + (s.d || '')).join();
     const key = `${w}|${names}`;
     if (key !== this.tableKey) {
       this.tableKey = key;
-      this.shadowy = true;
-      for (const o of [this.hall, this.city]) if (o) this.drop(o);
+      if (this.city) this.drop(this.city);
       this.lots.clear();
-      this.hall = this.kit.room(w, h_);
       this.city = new T.Group();
-      this.scene.add(this.hall, this.city);
+      this.scene.add(this.city);
       this._found(el, w);
     }
-    this.hall.position.set(b.x, b.y, 0);
     this.city.position.set(b.x, b.y, 0);
   }
 
@@ -150,20 +146,20 @@ export class View extends Mirror {
       return [c.x + u * (far - 11 * q) - (v ? Math.sign(c.x) * off : 0), c.y + v * (far - 11 * q) - (u ? Math.sign(c.y) * off : 0), 0.6];
     });
     const h = new Heap();
-    // the table it stands on, and the board
-    h.rod([0, 0, -40], [0, 0, -20], S * 0.8, S * 0.81, 'plank:#4a2d20', 72).add(new T.TorusGeometry(S * 0.808, 2.4, 8, 90), 'metal:#6e5530', place(0, 0, -29, [0, 0, 0])).rod([0, 0, -218], [0, 0, -40], S * 0.13, S * 0.1, 'plank:#4a2c1e', 24);
-    h.box(0, 0, -11, S + 26, S + 26, 18, 'plank:#6d4129').box(0, 0, -2.4, S + 16, S + 16, 2.4, 'gold:#b98f43').box(0, 0, -1.4, S + 8, S + 8, 2.4, 'lacquer:#2a1a15');
+    // the board, thick as a book
+    const [rail, gold] = ['--rail1', '--gold'].map((n) => `plain:#${tint(n).getHexString()}`);
+    h.box(0, 0, -17, S + 22, S + 22, 30, rail).box(0, 0, -1.6, S + 12, S + 12, 2, gold).box(0, 0, -0.9, S + 5, S + 5, 2, 'plain:#1b1220');
     const spaces = this.data?.spaces || [];
     cells.forEach((c, i) => {
       const s = spaces[i];
       const [u, v] = way(i);
-      const tone = i % 10 === 0 ? 'plaster:#e6d2a6' : s?.k === 'lot' || !s ? 'plaster:#f3e9d2' : s.k === 'metro' ? 'plaster:#e4ddcf' : s.k === 'utility' ? 'plaster:#dbe4e2' : 'plaster:#ecdcc0';
+      const tone = i % 10 === 0 ? 'plain:#ffd98a' : s?.k === 'lot' || !s ? 'plain:#fff6e0' : s.k === 'metro' ? 'plain:#d9e4ee' : s.k === 'utility' ? 'plain:#cfeee6' : 'plain:#ffe3b8';
       h.box(c.x, c.y, 0, c.w - 1.6, c.h - 1.6, 2, tone);
       if (s?.g) h.box(c.x + u * (c.w / 2 - 4.6 * q), c.y + v * (c.h / 2 - 4.6 * q), 1, u ? 7.6 * q : c.w - 1.8, v ? 7.6 * q : c.h - 1.8, 3, `lacquer:${s.g}`);
     });
     // behind the squares: a street of plots, the railway, then the park
     const a = S / 2 - S / 11;
-    h.box(0, 0, -0.4, a * 2 - 2, a * 2 - 2, 1.2, 'paving:#a89c86');
+    h.box(0, 0, -0.4, a * 2 - 2, a * 2 - 2, 1.2, 'paving:#cbb9d6');
     const g = a - 50 * q;
     const r = 26 * q;
     const track = [];
@@ -180,7 +176,7 @@ export class View extends Mirror {
     }
     for (const k of [-2.1 * q, 2.1 * q]) strip(h, track, k, 0.7 * q, 1.4, 'metal:#d9d5cf', 0.6);
     const p = g - 15 * q;
-    h.box(0, 0, 0, p * 2, p * 2, 1.4, 'grass:#5b7345').box(0, 0, 0.1, p * 2 + 3 * q, p * 2 + 3 * q, 0.9, 'stone:#c2b596');
+    h.box(0, 0, 0, p * 2, p * 2, 1.4, 'grass:#6cab4e').box(0, 0, 0.1, p * 2 + 3 * q, p * 2 + 3 * q, 0.9, 'stone:#c2b596');
     for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) h.rod([x * p * 0.93, y * p * 0.93, 0], [x * p * 0.93, y * p * 0.93, 14 * q], 0.6 * q, 0.5 * q, STEEL, 8).ball(x * p * 0.93, y * p * 0.93, 15 * q, 1.8 * q, 'glow:#ffd694');
     // the buildings that are always there
     let n = 0;
@@ -232,7 +228,6 @@ export class View extends Mirror {
       m.scale.set(k, k, k * 1.2);
       this.city.add(m);
       this.lots.set(i, { key, m, level: l.level });
-      this.shadowy = true;
       if (!was) return;
       this.drop(was.m);
       if (l.level !== was.level) {

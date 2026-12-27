@@ -1,47 +1,37 @@
 // The four tables of House of Karts and everything standing on them.
 import { T, paint } from './stage.js';
 import { Heap } from './heap.js';
-import { clock, craft, noiseBlock } from './craft.js';
+import { DOTS, INK as INK_, craft } from './craft.js';
 import { TREES, cottage } from './land.js';
 import { SHOULDER, wrap } from '../karts/world.js';
 import { BRASS, cardBack, cardFace, cardGeometry, chipGeometry, chipMaterials, dieGeometry, dieMaterials, drawSuit, flat, INK, IVORY, lathe, mat, PAWN, RED } from './karts_kit.js';
 
 const TAU = Math.PI * 2;
-export const THEMES = {
-  cards: { sky: '#1c1013', fog: [110, 330], ground: '#5b1f2c', ground2: '#4a1722', road: '#3a3233', edge: BRASS, rail: '#5a3a28', rail2: BRASS, kerb: ['#8f2c3e', IVORY], shoulder: '#6d2a38', bank: '#4f1a26', hemi: ['#fff0dc', '#5a2a30', 1.5], sun: ['#ffe2b8', 2.5], dust: '#c9a9a0' },
-  study: { sky: '#2a201a', fog: [120, 360], ground: '#6b4a35', ground2: '#5c3e2c', road: '#c4b79d', edge: '#a5303f', rail: '#7a6a5c', rail2: BRASS, kerb: ['#3d5a80', IVORY], shoulder: '#b6a283', bank: '#8f7a62', hemi: ['#fff3e0', '#6b4f3c', 0.95], sun: ['#ffe9c8', 2.2], dust: '#e8dcc6' },
-  garden: { film: { shadowTint: [0.9, 0.96, 1.16], lightTint: [1.04, 1, 0.94], glow: 0.11 }, sky: '#16233a', fog: [70, 330], ground: '#47573a', ground2: '#3b4a31', road: '#68665f', edge: '#cfc6b0', rail: '#5f6a4e', rail2: '#cfc6b0', kerb: ['#71834e', IVORY], shoulder: '#6b7050', bank: '#4c5c3d', hemi: ['#9db4e0', '#2f4030', 1.15], sun: ['#cdd9ff', 2.1], dust: '#b9b79a' },
-  wheel: { sky: '#150e10', fog: [110, 320], ground: '#4a5b3c', ground2: '#3e4e32', road: '#3a2a22', edge: BRASS, rail: '#4b2f20', rail2: BRASS, kerb: [RED, IVORY], shoulder: '#4b2f20', bank: '#4b2f20', hemi: ['#fff0dc', '#4a3428', 1.6], sun: ['#ffe2b8', 2.5], dust: '#c9b9a0' },
+export const THEMES = { // `light`: what the lamp leaves things, and the colour of the shade
+  cards: { sky: '#ff7a4a', top: '#7a1f5a', fog: [120, 420], light: ['#fff4dd', '#5b3a8c'], ground: '#c22f4a', road: '#5a4a78', edge: '#ffc83d', rail: '#8a4a28', rail2: '#ffc83d', kerb: ['#e8343f', IVORY], shoulder: '#8e2347', bank: '#8e2347', dust: '#ffd9c9' },
+  study: { sky: '#ffd27a', top: '#2f8fa8', fog: [130, 440], light: ['#fff6e4', '#6a5a9c'], ground: '#c9824a', road: '#f6e8c6', edge: '#e8343f', rail: '#4b6fb0', rail2: '#ffc83d', kerb: ['#2f6fd0', IVORY], shoulder: '#e0bf86', bank: '#b98a5a', dust: '#fff3d6' },
+  garden: { sky: '#4a5fd0', top: '#141446', fog: [90, 400], light: ['#b9caff', '#2c2f7a'], ground: '#4f9a52', road: '#a9a3c4', edge: '#fff3cf', rail: '#6a4a9c', rail2: '#fff3cf', kerb: ['#35b0a4', IVORY], shoulder: '#6f8f4a', bank: '#3f7a48', dust: '#dfe6c4' },
+  wheel: { sky: '#ffb24a', top: '#1f7a5a', fog: [120, 420], light: ['#fff4dd', '#4a4a92'], ground: '#2f9a5e', road: '#8a4a2c', edge: '#ffc83d', rail: '#6b3420', rail2: '#ffc83d', kerb: [RED, IVORY], shoulder: '#6b3420', bank: '#6b3420', dust: '#ffe2bf' },
 };
 
-// What's beyond the table: a big dim room with the lamps on, out of focus, or a clear night over the garden.
+// What's beyond the table: rays from behind the horizon and dots growing towards the top, or a night with a skyline.
 const DOME_V = 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p.xyww; }';
-const DOME_F = `precision highp float; precision highp sampler3D; varying vec3 d; uniform vec3 uFog, uTop, uGlow; uniform float uNight, uTime; uniform sampler3D uNoise;
-float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
-float f(vec3 p){ return texture(uNoise, p * 4. / 48.).g; }
-void main(){ vec3 n = normalize(d); float e = n.y, a = atan(n.x, n.z) / 6.28318 + .5; vec3 c;
-  if (uNight > .5) {
-    c = mix(uFog * 1.5, uTop, pow(clamp(e * 1.5, 0., 1.), .5));
-    float band = exp(-pow(dot(n, normalize(vec3(.5, .35, -.62))) * 3.4, 2.)); float mw = f(n * 7.) * f(n * 17. + 3.);
-    c += vec3(.20, .22, .34) * band * mw * 1.7 * smoothstep(.02, .3, e);
-    float cl = smoothstep(.48, .8, f(vec3(n.xz / max(.12, e + .1) * 1.4 + uTime * .006, 2.))) * smoothstep(.03, .2, e) * (1. - smoothstep(.5, .9, e)); c = mix(c, vec3(.20, .23, .32), cl * .5);
-    float hills = .035 + .06 * f(vec3(a * 22., .5, .5)) + .035 * f(vec3(a * 70., 1.5, .5)); c = mix(c, uFog * .55, smoothstep(hills + .004, hills - .004, e));
-  } else {
-    c = mix(uFog * 1.15, uTop, smoothstep(0., .8, e));
-    float k = a * 34., s = floor(k), u = fract(k); float bay = step(.28, h(vec2(floor(a * 8.5), 4.)));   // bookcases, some of the way round
-    float shelf = fract(e * 15.), book = h(vec2(floor(a * 460.), floor(e * 15.))); vec3 spine = mix(vec3(.30, .10, .08), mix(vec3(.10, .16, .15), vec3(.34, .25, .12), h(vec2(book, 2.))), h(vec2(book, 1.)));
-    float inside = smoothstep(.03, .09, u) * smoothstep(.97, .91, u) * smoothstep(.10, .22, shelf) * smoothstep(1.02 - book * .25, .92 - book * .25, shelf) * smoothstep(.05, .09, e) * smoothstep(.60, .52, e);
-    c = mix(c, spine * .26, inside * bay * .85);
-    float w = fract(a * 8.5) - .5; float win = (1. - bay) * smoothstep(.30, .27, abs(w)) * smoothstep(.06, .09, e) * smoothstep(.52, .49, e); float bars = max(smoothstep(.018, .008, abs(w)), smoothstep(.012, .005, abs(e - .3))); c = mix(c, vec3(.13, .18, .30) * (.7 + e), win * (1. - bars * .8));
-    float lamp = 0.; for (int i = 0; i < 9; i++) { float q = (float(i) + .5) / 9. + .03 * h(vec2(float(i), 7.)); vec2 p = vec2((fract(a - q + .5) - .5) * 5.6, e - .16 - .13 * h(vec2(float(i), 3.))); lamp += exp(-dot(p, p) * 260.) * 1.7 + exp(-dot(p, p) * 16.) * .13; } c += uGlow * lamp;
-  }
-  c = mix(uFog, c, smoothstep(.0, uNight > .5 ? .03 : .07, e));
-  gl_FragColor = vec4(c, 1.); }`;
+const DOME_F = `precision highp float; varying vec3 d; uniform vec3 uFog, uTop; uniform float uNight; ${DOTS}
+float h(float p){ return fract(sin(p * 41.3) * 43758.5); }
+void main(){ vec3 n = normalize(d); float e = n.y, a = atan(n.x, n.z) / 6.28318 + .5; vec3 c = mix(uFog, uTop, smoothstep(.0, .75, e));
+  if (uNight < .5) { float k = a * 28., f = abs(fract(k) - .5) * 2., w = min(.5, fwidth(k) * 2.); c = mix(c, mix(uFog, uTop, .34), .55 * smoothstep(.5 - w, .5 + w, f) * smoothstep(.02, .1, e)); }
+  c = mix(c, uTop * .82, dots(smoothstep(.12, .8, e) * .8, 2.4));
+  float k = a * 46., town = .03 + .075 * h(floor(k)) + .03 * step(.5, h(floor(k) + 9.)) * step(.35, abs(fract(k) - .5)); float w = fwidth(e) + 1e-4; // roofs, or the backs of books, a long way off
+  c = mix(c, mix(uTop, uFog, .22), smoothstep(town + w, town - w, e));
+  gl_FragColor = vec4(c, 1.);
+  #include <colorspace_fragment>
+}`;
 
 function seeded(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 
-const tile = (map, u, v) => { map.wrapS = map.wrapT = T.RepeatWrapping; map.repeat.set(u, v); return map; };
-const speckle = (x, w, h, n, light, dark) => { for (let i = 0; i < n; i++) { x.fillStyle = Math.random() < 0.5 ? light : dark; x.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); } };
+const tile = (map, u, v) => { map.anisotropy = 8; map.wrapS = map.wrapT = T.RepeatWrapping; map.repeat.set(u, v); return map; };
+/** Printer's dots, so the ground rushes past instead of sliding. */
+const speckle = (x, w, h, step, r, tone) => { x.fillStyle = tone; for (let j = 0, row = 0; j < h; j += step / 2, row++) for (let i = (row % 2) * step / 2; i < w; i += step) { x.beginPath(); x.arc(i, j, r, 0, 7); x.fill(); } };
 
 function groundTexture(theme, c) {
   return paint(512, 512, (x, w, h) => {
@@ -56,16 +46,18 @@ function groundTexture(theme, c) {
       }
     } else if (theme === 'garden') {
       for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '130,150,95' : '35,50,28'},.16)`; x.beginPath(); x.ellipse(Math.random() * w, Math.random() * h, 3 + Math.random() * 9, 2 + Math.random() * 5, Math.random() * 3, 0, 7); x.fill(); }
-      speckle(x, w, h, 5000, 'rgba(190,200,140,.12)', 'rgba(0,0,0,.14)');
-    } else speckle(x, w, h, 26000, 'rgba(255,235,215,.05)', 'rgba(0,0,0,.09)');
+      speckle(x, w, h, 32, 5, 'rgba(20,40,60,.16)');
+    } else speckle(x, w, h, 32, 5.5, 'rgba(30,0,40,.2)');
   });
 }
 
 function roadTexture(theme, c) { // across the road ×, along it ↓ (one tile is 16 long)
-  return paint(512, 512, (x, w, h) => {
+  return paint(1024, 1024, (x) => {
+    const [w, h] = [512, 512];
+    x.scale(2, 2);
     x.fillStyle = c.road; x.fillRect(0, 0, w, h);
     if (theme === 'study') { // a very long sheet of paper
-      speckle(x, w, h, 5000, 'rgba(255,255,255,.12)', 'rgba(120,95,60,.09)');
+      speckle(x, w, h, 32, 4, 'rgba(150,110,60,.16)');
       x.fillStyle = 'rgba(61,90,128,.28)'; for (let i = 0; i < 8; i++) x.fillRect(0, i * 64 + 30, w, 3);
       x.fillStyle = 'rgba(165,48,63,.5)'; x.fillRect(60, 0, 3, h); x.fillRect(w - 63, 0, 3, h);
     } else if (theme === 'garden') { // paving
@@ -81,10 +73,10 @@ function roadTexture(theme, c) { // across the road ×, along it ↓ (one tile i
           at += l;
         }
       }
-      speckle(x, w, h, 5000, 'rgba(255,255,255,.08)', 'rgba(0,0,0,.12)');
+      
     } else {
-      speckle(x, w, h, 12000, 'rgba(255,235,215,.05)', 'rgba(0,0,0,.14)');
-      x.fillStyle = 'rgba(243,234,219,.5)'; x.fillRect(w / 2 - 4, 0, 8, h * 0.5);
+      speckle(x, w, h, 32, 4.5, 'rgba(10,0,30,.2)');
+      x.fillStyle = '#17101c'; x.fillRect(w / 2 - 11, -4, 22, h * 0.5 + 8); x.fillStyle = '#fff6e0'; x.fillRect(w / 2 - 7, 0, 14, h * 0.5);
     }
   });
 }
@@ -176,7 +168,7 @@ export class Scenery {
     this[`dress_${this.theme}`]();
     const night = this.theme === 'garden';
     const col = (x) => new T.Color(x);
-    this.sky = new T.Mesh(new T.SphereGeometry(600, 48, 32), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, vertexShader: DOME_V, fragmentShader: DOME_F, uniforms: { uFog: { value: col(this.c.sky) }, uTop: { value: col(night ? '#070b1c' : '#0a0606') }, uGlow: { value: col({ cards: '#ffb070', study: '#ffc98c', wheel: '#ffb274' }[this.theme] || '#ffffff') }, uNight: { value: night ? 1 : 0 }, uTime: clock, uNoise: { value: noiseBlock() } } }));
+    this.sky = new T.Mesh(new T.SphereGeometry(600, 48, 32), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, vertexShader: DOME_V, fragmentShader: DOME_F, uniforms: { uFog: { value: col(this.c.sky) }, uTop: { value: col(this.c.top) }, uNight: { value: night ? 1 : 0 }, uOrigin: INK_.uOrigin, uPx: INK_.uPx, uDot: INK_.uDot } }));
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
     this.add(this.sky);
@@ -186,7 +178,7 @@ export class Scenery {
   grown(build, items, size = 1, cast = true) {
     const h = new Heap();
     build(h);
-    this.stuff ||= craft({ envMapIntensity: 0.5, damp: 0.4, glow: 2.4 });
+    this.stuff ||= craft({ glow: 1.6 });
     return this.add(copies(h.geometry(), this.stuff, items.map((p) => ({ ...p, tilt: -Math.PI / 2, s: (p.s || 1) * size })), cast));
   }
 
@@ -195,7 +187,7 @@ export class Scenery {
     const pts = [];
     for (let i = 0; i <= 120; i++) { const a = (i / 120) * TAU; const [c, d] = [Math.cos(a), Math.sin(a)]; pts.push(new T.Vector3(Math.sign(c) * Math.abs(c) ** 0.62 * rx, y, Math.sign(d) * Math.abs(d) ** 0.62 * rz)); }
     const path = new T.CatmullRomCurve3(pts.slice(0, -1), true);
-    const pad = new T.Mesh(new T.TubeGeometry(path, 200, 13, 16, true), mat('#4a2a20', { roughness: 0.5, envMapIntensity: 0.9, grain: [2.2, 0.09, 0.22] }));
+    const pad = new T.Mesh(new T.TubeGeometry(path, 200, 13, 16, true), mat('#8a4a28'));
     pad.scale.y = 0.8;
     pad.receiveShadow = true;
     const trim = new T.Mesh(new T.TubeGeometry(path, 200, 1.1, 8, true), mat(BRASS, { metalness: 0.85, roughness: 0.3, grain: null }));
@@ -522,19 +514,10 @@ export class Scenery {
   }
 
   glow(items, color, size) {
-    const map = paint(64, 64, (x, w) => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.3, 'rgba(255,255,255,.4)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, w, w); });
+    const map = paint(64, 64, (x) => { x.fillStyle = '#fff'; x.beginPath(); for (let i = 0; i < 8; i++) { const [r, a] = [i % 2 ? 9 : 31, (i / 8) * TAU]; x[i ? 'lineTo' : 'moveTo'](32 + Math.cos(a) * r, 32 + Math.sin(a) * r); } x.fill(); }); // a four-pointed twinkle
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(items.flatMap((p) => [p.x, p.y, p.z]), 3));
-    return this.add(new T.Points(g, new T.PointsMaterial({ map, color, size, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: true })));
-  }
-
-  /** Lamps far away in the dark, out of focus. */
-  room(color) {
-    const list = [];
-    for (let i = 0; i < 26; i++) { const a = this.rng() * TAU; const d = this.rand(300, 420); list.push({ x: Math.sin(a) * d, y: this.rand(24, 120), z: Math.cos(a) * d }); }
-    const p = this.glow(list, color, 34);
-    p.material.fog = false;
-    p.material.opacity = 0.3;
+    return this.add(new T.Points(g, new T.PointsMaterial({ map, color, size, transparent: true, alphaTest: 0.4, depthWrite: false, fog: false })));
   }
 
   dress_cards() {
@@ -559,7 +542,6 @@ export class Scenery {
       d.castShadow = true;
       this.add(d, m);
     }
-    this.room('#ffc98a');
   }
 
   dress_study() {
@@ -585,7 +567,6 @@ export class Scenery {
     const sheet = paint(128, 170, (x, w, h) => { x.fillStyle = '#efe5cf'; x.fillRect(0, 0, w, h); x.fillStyle = 'rgba(43,37,35,.4)'; for (let i = 0; i < 13; i++) x.fillRect(16, 20 + i * 11, 60 + ((i * 37) % 36), 2); });
     this.add(copies(new T.PlaneGeometry(13, 17), flat('#fff', { map: sheet }), this.spots(16, 7, { near: 70, gap: -4 }).map((p, i) => ({ ...p, y: 0.01 + i * 0.004, tilt: -Math.PI / 2 })), false));
     this.lamp(this.spots(2, 8, { near: 24 }));
-    this.room('#ffdca8');
     // the back of the desk: a long row of very large books
     const row = [];
     for (let i = 0; i < 92; i++) { const a = (i / 92) * TAU; const [c_, d] = [Math.cos(a), Math.sin(a)]; row.push({ x: Math.sign(c_) * Math.abs(c_) ** 0.6 * 268, y: 0, z: Math.sign(d) * Math.abs(d) ** 0.6 * 224, h: Math.atan2(-c_, -d) + this.rand(-0.05, 0.05), s: [this.rand(9, 15), this.rand(26, 48), 20], color: ['#7c2836', '#2f4a66', '#5f7040', '#a0793c', '#4a3048', '#7a4a30', '#34504a'][Math.floor(this.rng() * 7)] }); }
@@ -643,7 +624,7 @@ export class Scenery {
     const posts = [];
     for (let i = 0; i < w.n; i += 21) { const s = (i / 21) % 2 ? 1 : -1; const p = w.place(i, s * (w.w[i] + SHOULDER + 1.8)); posts.push({ x: p.x, y: p.y - 0.2, z: p.z, h: p.h }); }
     this.add(copies(new T.CylinderGeometry(0.14, 0.2, 5, 8).translate(0, 2.5, 0), mat('#3a332c'), posts));
-    this.add(copies(new T.BoxGeometry(1.15, 1.5, 1.15), new T.MeshBasicMaterial({ color: new T.Color('#ffcf80').multiplyScalar(2.6) }), posts.map((p) => ({ ...p, y: p.y + 5.5 })), false));
+    this.add(copies(new T.BoxGeometry(1.15, 1.5, 1.15), new T.MeshBasicMaterial({ color: '#ffe79a' }), posts.map((p) => ({ ...p, y: p.y + 5.5 })), false));
     this.add(copies(new T.ConeGeometry(1.15, 0.9, 4).rotateY(Math.PI / 4), mat('#3a332c'), posts.map((p) => ({ ...p, y: p.y + 6.7 }))));
     this.glow(posts.map((p) => ({ ...p, y: p.y + 5.5 })), '#ffbe6a', 15);
     this.flies = this.glow(Array.from({ length: 90 }, () => ({ x: this.rand(-160, 160), y: this.rand(1, 9), z: this.rand(-120, 120) })), '#d8e58a', 1.6);
@@ -655,7 +636,7 @@ export class Scenery {
     const p = this.glow(list, '#dfe8ff', 5);
     p.material.fog = false;
     p.material.opacity = 0.8;
-    const moon = new T.Mesh(new T.CircleGeometry(17, 40), new T.MeshBasicMaterial({ color: new T.Color('#f3ecd6').multiplyScalar(1.7), fog: false }));
+    const moon = new T.Mesh(new T.CircleGeometry(17, 40), new T.MeshBasicMaterial({ color: new T.Color('#fff6d6'), fog: false }));
     moon.position.set(-250, 170, -330);
     moon.lookAt(0, 0, 0);
     this.add(moon);
@@ -729,7 +710,6 @@ export class Scenery {
     this.looseCards(14, 60);
     for (const o of this.group.children.slice(lift)) o.position.y -= 3.2;
     this.tableRail(250, 210, -3.2);
-    this.room('#ffc98a');
   }
 
   // ---------------------------------------------------------------- every frame

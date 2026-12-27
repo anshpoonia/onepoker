@@ -9,8 +9,8 @@ export const CARS = {
 };
 export const CAR_IDS = Object.keys(CARS);
 // Ten enamel colours, numbered from 1.
-export const PAINT = [null, ['Burgundy', '#8f2c3e'], ['Brass', '#cda256'], ['Moss', '#71834e'], ['Ink', '#3d5a80'], ['Ivory', '#e8dcc6'],
-  ['Terracotta', '#c76a45'], ['Teal', '#3f8784'], ['Plum', '#74497a'], ['Charcoal', '#3a373d'], ['Rose', '#d79a9c']];
+export const PAINT = [null, ['Burgundy', '#d92f45'], ['Brass', '#ffc02e'], ['Moss', '#62b03c'], ['Ink', '#2f80e6'], ['Ivory', '#fff0d0'],
+  ['Terracotta', '#ff7a3a'], ['Teal', '#1fb9ae'], ['Plum', '#a052d8'], ['Charcoal', '#565068'], ['Rose', '#ff8fb4']];
 export const paintOf = (n) => (PAINT[n] || PAINT[1])[1];
 
 const GRAVITY = 40;

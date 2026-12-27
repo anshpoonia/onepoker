@@ -103,7 +103,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'moon', watch: true, mood: 'casino', chips: '.bj-circle .chip-ico', cards: { '.dealer-cards .card, .bj-hand .hand-cards .card': 'flat' } });
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'moon', watch: true, chips: { '.bj-circle .chip-ico': 'inner' } });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
   $('#bj-rebet').addEventListener('change', (e) => ctx.send({ t: 'rebet', value: e.target.checked }));
   $('#bj-pill-fair').addEventListener('click', () => {
@@ -419,10 +419,19 @@ function spotPoint(k, n, portrait) {
   return { x: 50 + 47 * Math.cos(th), y: 6 + 89 * Math.sin(th) };
 }
 
+// Play goes round from right to left, as at a real table; you're always in the middle, with the most room.
+function inOrder(st) {
+  const ps = st.players;
+  const i = ps.findIndex((p) => p.id === st.me);
+  if (i < 0) return ps;
+  const from = (i - Math.floor(ps.length / 2) + ps.length) % ps.length;
+  return ps.slice(from).concat(ps.slice(0, from));
+}
+
 function renderSpots(st) {
   const r = st.round;
   const spots = new Map((r?.spots || []).map((s) => [s.id, s]));
-  const players = st.players;
+  const players = inOrder(st);
   const n = players.length;
   const seen = new Set();
   const box = $('#seats');
@@ -585,7 +594,7 @@ function renderDock(st) {
     bits.push('<span class="timer-text" id="my-timer"></span>');
     const pending = D.sentFor === `${l.round}:${l.seq}` ? 'disabled' : '';
     btns = `<button class="btn act-call" data-g="hit" ${pending}>Hit<kbd>H</kbd></button>
-      <button class="btn act-check" data-g="stand" ${pending}>Stand<kbd>S</kbd></button>`;
+      <button class="btn act-raise" data-g="stand" ${pending}>Stand<kbd>S</kbd></button>`;
     if (l.double) btns += `<button class="btn" data-g="double" ${pending}>Double <small>+${fmt(l.cost)}</small><kbd>D</kbd></button>`;
     if (l.split) btns += `<button class="btn" data-g="split" ${pending}>Split <small>+${fmt(l.cost)}</small><kbd>P</kbd></button>`;
     if (l.surrender) btns += `<button class="btn act-fold" data-g="surrender" ${pending}>Surrender<kbd>R</kbd></button>`;
@@ -680,7 +689,7 @@ export function layout() {
   const wrap = $('#table-wrap');
   const table = $('#table');
   if (!wrap || !table) return;
-  const { portrait } = fitTable(wrap, table, { reserve: 120 });
+  const { portrait } = fitTable(wrap, table, { reserve: 74, ratio: 1.95, side: 64 });
   if (portrait !== D.portrait) {
     D.portrait = portrait;
     if (D.st) renderSpots(D.st);

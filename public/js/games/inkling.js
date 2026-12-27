@@ -738,7 +738,7 @@ export function onClick(t) {
       tool([4]);
       return true;
     case 'reset-scores':
-      if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' });
+      ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' }));
       return true;
     default:
       return false;

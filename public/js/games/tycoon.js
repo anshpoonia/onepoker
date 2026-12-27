@@ -4,11 +4,9 @@
 import { $, esc, hue, initials, setHTML, dieHTML } from '../util.js';
 import { sfx } from '../sound.js';
 import { open3D } from '../stage.js';
-import { leanSquare, leanTable } from '../lens.js';
-import { simple } from '../look.js';
 import { matchHostButtons, plural } from '../match.js';
 
-const COLORS = ['#cf7068', '#7ba3c4', '#8ab07f', '#dcb65f', '#a78abf', '#d3925d', '#69aba2', '#cb8aa0'];
+const COLORS = ['#ff5d55', '#4a9dec', '#5fc05a', '#ffc53d', '#a96ce8', '#ff9340', '#35c4b5', '#ff7fb0'];
 const ICON = { go: '💵', card: '❔', metro: '🚉', utility: '⚡', exchange: '📈', audit: '🔍', market: '🛍️', tax: '🧾', busted: '🚨' };
 const UTIL_ICON = { 'Power Grid': '⚡', 'Jal Board': '🚰' };
 const CARD_ICON = { headline: '📰', fortune: '🔮' };
@@ -254,7 +252,7 @@ function cellHTML(st, i) {
   const toks = m.players.filter((p) => p.pos === i && !p.bankrupt).map((p) => `<span class="tok${p.id === m.turn ? ' on' : ''}${p.audit && i === board().audit ? ' held' : ''}" data-fx="tok:${esc(p.id)}" data-i="${i}" style="--c:${colorOf(p.id)}" title="${esc(nm(p.id))}">${esc(initials(nm(p.id))[0])}</span>`).join('');
   const band = gcol ? `<div class="band" style="--gc:${gcol}"></div>` : '';
   const chair = s.g != null && m.chairs[String(s.g)] ? `<span class="crown" title="${m.classic ? `${esc(nm(m.chairs[String(s.g)]))} owns the whole state` : 'This state has a Chair'}">♛</span>` : '';
-  return `${band}<div class="cin">${icon ? `<span class="ci">${icon}</span>` : ''}<span class="cn" style="--len:${nameLen(s.n)}">${esc(s.n)}</span>${chair}${lvl}${sub}</div><div class="toks">${toks}</div>`;
+  return `${band}<div class="cin">${icon ? `<span class="ci">${icon}</span>` : ''}<span class="cn${/\s/.test(s.n) ? ' two' : ''}" style="--len:${nameLen(s.n)}">${esc(s.n)}</span>${chair}${lvl}${sub}</div><div class="toks">${toks}</div>`;
 }
 
 function renderBoard(st) {
@@ -267,7 +265,7 @@ function renderBoard(st) {
       const s = B?.spaces[i];
       const band = s && s.g != null ? `<div class="band" style="--gc:${B.groups[s.g].color}"></div>` : '';
       const icon = s ? (s.k === 'utility' ? (UTIL_ICON[s.n] || '⚡') : s.k === 'card' ? CARD_ICON[s.d] : ICON[s.k] || '') : '';
-      setHTML(el, s ? `${band}<div class="cin">${icon ? `<span class="ci">${icon}</span>` : ''}<span class="cn" style="--len:${nameLen(s.n)}">${esc(s.n)}</span>${s.p ? `<span class="cp">${$m(s.p)}</span>` : ''}</div>` : '');
+      setHTML(el, s ? `${band}<div class="cin">${icon ? `<span class="ci">${icon}</span>` : ''}<span class="cn${/\s/.test(s.n) ? ' two' : ''}" style="--len:${nameLen(s.n)}">${esc(s.n)}</span>${s.p ? `<span class="cp">${$m(s.p)}</span>` : ''}</div>` : '');
       el.className = `ty-cell s-${sideOf(i)} lobby`;
       continue;
     }
@@ -753,15 +751,11 @@ export function layout() {
   const box = $('#ty-boardbox');
   const b = $('#ty-board');
   if (!box || !b) return;
-  // leaning back makes it look shallower, so it can be bigger
-  const lean = simple() ? 0 : innerWidth < 900 ? 24 : 38;
-  const fit = lean ? leanSquare(box, lean, 22) : { size: Math.floor(Math.min(box.clientWidth, box.clientHeight)), up: 0 };
-  const size = Math.max(280, fit.size);
+  const size = Math.max(220, Math.floor(Math.min(box.clientWidth, box.clientHeight)) - 24);
   b.style.width = `${size}px`;
   b.style.height = `${size}px`;
   b.classList.toggle('small', size < 620);
   b.classList.toggle('tiny', size < 460);
-  leanTable(box, b, lean, fit.up);
   syncFx();
 }
 
@@ -782,7 +776,7 @@ export function onClick(t) {
     case 'fine': send('fine'); return true;
     case 'usepass': send('usepass'); return true;
     case 'paydebt': send('paydebt'); return true;
-    case 'bankrupt': if (confirm('Declare bankruptcy? You\'re out, and everything you own goes to whoever you owe.')) send('bankrupt'); return true;
+    case 'bankrupt': ctx.ask('Declare bankruptcy? You\'re out, and everything you own goes to whoever you owe.').then((ok) => ok && send('bankrupt')); return true;
     case 'mortgage': case 'redeem': send(g, { space: i }); sfx.chip(); return true;
     case 'build': send('build', { space: i }); sfx.clack(); return true;
     case 'demolish': send('demolish', { space: i }); return true;
@@ -795,7 +789,7 @@ export function onClick(t) {
     case 'float': send('float', { space: i, count: Math.min(D.k[i] || 1, held(st.me, i)), mode: t.dataset.mode }); closeOverlay(); return true;
     case 'sellbank': {
       const k = Math.min(D.k[i] || 1, held(st.me, i));
-      if (confirm(`Sell ${k} share${k > 1 ? 's' : ''} of ${space(i).n} to the bank for ${$m(space(i).bb * k)}? Anyone can then buy them from the bank at full price.`)) send('sellbank', { space: i, count: k });
+      ctx.ask(`Sell ${k} share${k > 1 ? 's' : ''} of ${space(i).n} to the bank for ${$m(space(i).bb * k)}? Anyone can then buy them from the bank at full price.`).then((ok) => ok && send('sellbank', { space: i, count: k }));
       return true;
     }
     case 'buybank': send('buybank', { space: i, count: Number(t.dataset.n) || 1 }); return true;
@@ -840,7 +834,7 @@ export function onClick(t) {
       return true;
     }
     case 'reset-scores':
-      if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' });
+      ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' }));
       return true;
     default: return false;
   }

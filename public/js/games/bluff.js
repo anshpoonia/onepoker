@@ -38,7 +38,6 @@ const TABLE_HTML = `
     <div class="table bluff-table" id="table">
       <div class="rail"></div>
       <div class="felt">
-        <div class="felt-mark">Bluff</div>
         <div class="center bz-center" id="bz-center"></div>
       </div>
       <div id="seats"></div>
@@ -75,7 +74,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, pile: '.pile-cards', seats: '#seats .seat', cards: { '.table .card:not(.mini, .pile-cards *, .seat *)': 'flat' } });
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, pile: '.pile-cards' });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
   $('#bz-pill-fair').addEventListener('click', () => {
     const m = D.st?.match;
@@ -564,7 +563,7 @@ export function layout() {
   const wrap = $('#table-wrap');
   const table = $('#table');
   if (!wrap || !table) return;
-  const { portrait } = fitTable(wrap, table, { reserve: 170 });
+  const { portrait } = fitTable(wrap, table, { reserve: 150 });
   const w = $('#bz-hand')?.clientWidth || 0;
   if (portrait !== D.portrait || Math.abs(w - lastW) > 8) {
     D.portrait = portrait;
@@ -583,7 +582,7 @@ export function onClick(t) {
     case 'call': send('call'); return true;
     case 'back': ctx.send({ t: 'back' }); return true;
     case 'reset-scores':
-      if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' });
+      ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' }));
       return true;
     default: return false;
   }

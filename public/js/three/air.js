@@ -1,7 +1,7 @@
-// Everything that floats: smoke, steam, embers, dust in a beam of light, fireflies, snow,
-// falling leaves and confetti. Each kind is one draw call, moved entirely on the graphics card.
+// Everything that floats, drawn flat like the rest: smoke and steam in round inked puffs, embers,
+// sparkles, fireflies, snow, falling leaves and confetti. Each kind is one draw call, moved entirely on the graphics card.
 import * as T from '../vendor/three/three.module.min.js';
-import { clock } from './craft.js';
+import { INK, clock } from './craft.js';
 
 const STYLES = { smoke: 0, mote: 1, firefly: 2, ember: 3, snow: 4, leaf: 5, confetti: 6, steam: 7 };
 const VERT = `
@@ -12,7 +12,7 @@ void main(){
   float t = uOnce > .5 ? clamp((uTime - uStart) / (uLife * (.6 + .8 * aRand.y)), 0., 1.) : fract(uTime / (uLife * (.7 + .6 * aRand.y)) + aRand.x);
   vec3 p = aFrom; float size = uSize * (.6 + .8 * aRand.z); vA = 1.; vT = aTint; vS = aRand.w;
   vec2 c = position.xy; float turn = aRand.w * 6.283;
-  if (uStyle == 0 || uStyle == 7) { p += uDrift * t * uLife + vec3(sin(t * 5. + aRand.w * 9.), cos(t * 4. + aRand.x * 9.), 0.) * uScatter * t; size *= mix(.35, uGrow, sqrt(t)); vA = smoothstep(0., .1, t) * pow(1. - t, 1.6); turn += t * (aRand.x - .5) * 2.4; }
+  if (uStyle == 0 || uStyle == 7) { p += uDrift * t * uLife + vec3(sin(t * 5. + aRand.w * 9.), cos(t * 4. + aRand.x * 9.), 0.) * uScatter * t; size *= mix(.35, uGrow, sqrt(t)) * smoothstep(0., .12, t) * (1. - t * t * t); vA = 1.; turn += t * (aRand.x - .5) * 2.4; }
   else if (uStyle == 1) { p += vec3(sin(uTime * .21 + aRand.x * 40.), cos(uTime * .17 + aRand.y * 40.), sin(uTime * .13 + aRand.z * 40.)) * uScatter; vA = .35 + .65 * pow(.5 + .5 * sin(uTime * .7 + aRand.w * 40.), 2.); }
   else if (uStyle == 2) { p += vec3(sin(uTime * .5 + aRand.x * 40.), cos(uTime * .43 + aRand.y * 40.), .5 * sin(uTime * .37 + aRand.z * 40.)) * uScatter; vA = pow(max(0., sin(uTime * (1.1 + aRand.y) + aRand.w * 40.)), 3.); }
   else if (uStyle == 3) { p += uDrift * t * uLife + vec3(sin(t * 9. + aRand.w * 20.), cos(t * 7. + aRand.x * 20.), 0.) * uScatter * t; vA = (1. - t) * step(.02, t); size *= 1. - .6 * t; }
@@ -28,18 +28,18 @@ void main(){
   if (uStyle == 0 || uStyle == 7) { vec4 fore = projectionMatrix * vec4(mv.xy, mv.z + wide, 1.); gl_Position.z = fore.z / fore.w * gl_Position.w; } // a puff counts as nearer than it is, so the ground never cuts a straight line through it
 }`;
 const FRAG = `
-precision highp float; varying vec2 vC; varying float vA, vS; varying vec3 vT; uniform vec3 uColor; uniform float uAlpha, uTime; uniform int uStyle;
-float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
-float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
+precision highp float; varying vec2 vC; varying float vA, vS; varying vec3 vT; uniform vec3 uColor, uInk; uniform float uAlpha, uTime; uniform int uStyle;
 void main(){
-  float d = length(vC); vec3 c = uColor * vT; float a;
-  if (uStyle == 0 || uStyle == 7) { float k = n(vC * 2.3 + vS * 50.) * .6 + n(vC * 5. + vS * 90.) * .4; a = smoothstep(1., .12, d + (k - .5) * .85); c *= .72 + .5 * smoothstep(-.9, .9, vC.y) + .25 * (k - .5); }
-  else if (uStyle == 5) { a = step(abs(vC.x), .62 * (1. - vC.y * vC.y)); c *= .8 + .4 * vS; }
-  else if (uStyle == 6) { a = step(abs(vC.x), .8) * step(abs(vC.y), .5); c *= .85 + .4 * vS; }
-  else if (uStyle == 4) a = smoothstep(1., .3, d);
-  else a = pow(max(0., 1. - d), 2.2);
-  a *= vA * uAlpha; if (a < .003) discard;
+  float d = length(vC), w = fwidth(d) + 1e-4; vec3 c = uColor * vT; float a = 1. - smoothstep(1. - w, 1., d);
+  if (uStyle == 0 || uStyle == 7) { // a round puff: light above, shade below, and a pen line
+    float low = length(vC - vec2(-.16, .22)); c = mix(c, c * vec3(.78, .76, .88), smoothstep(.72 - w, .72 + w, low)); c = mix(c, uInk, smoothstep(.86 - w, .86 + w, d)); if (vA < .02) discard; }
+  else if (uStyle == 5) { float e = .62 * (1. - vC.y * vC.y) - abs(vC.x); a = step(0., e); c *= .85 + .3 * vS; }
+  else if (uStyle == 6) { float e = min(.8 - abs(vC.x), .5 - abs(vC.y)); a = step(0., e); c = mix(uInk, c, step(.09, e)); }
+  else if (uStyle == 4) c = mix(c, c * vec3(.8, .86, 1.), step(.25, length(vC - vec2(-.2, .2))) * .5);
+  else { vec2 q = abs(vC); a = 1. - smoothstep(.0, .06, q.x * q.y * 5. + d * .18 - .16); } // a four-pointed twinkle
+  a *= uStyle == 0 || uStyle == 7 ? 1. : vA * uAlpha; if (a < .02) discard;
   gl_FragColor = vec4(c, a);
+  #include <colorspace_fragment>
 }`;
 
 const BASE = { life: 6, size: 4, grow: 2.6, drift: [0, 0, 5], scatter: 3, color: '#ffffff', alpha: 0.6, power: 1, once: false };
@@ -62,9 +62,10 @@ export class Air extends T.Mesh {
     g.setAttribute('aRand', new T.InstancedBufferAttribute(rnd, 4));
     g.setAttribute('aTint', new T.InstancedBufferAttribute(tint, 3));
     const shiny = ['mote', 'firefly', 'ember'].includes(style);
+    const solid = style === 'smoke' || style === 'steam' || style === 'confetti';
     super(g, new T.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: style === 'confetti', side: T.DoubleSide, blending: shiny ? T.AdditiveBlending : T.NormalBlending,
-      uniforms: { uTime: clock, uLife: { value: o.life }, uSize: { value: o.size }, uGrow: { value: o.grow }, uDrift: { value: new T.Vector3(...o.drift) }, uScatter: { value: o.scatter }, uColor: { value: new T.Color(o.color).multiplyScalar(o.power) }, uAlpha: { value: o.alpha }, uStyle: { value: STYLES[style] }, uStart: { value: clock.value }, uOnce: { value: o.once ? 1 : 0 } },
+      vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: solid, side: T.DoubleSide, 
+      uniforms: { uTime: clock, uInk: INK.uInk, uLife: { value: o.life }, uSize: { value: o.size }, uGrow: { value: o.grow }, uDrift: { value: new T.Vector3(...o.drift) }, uScatter: { value: o.scatter }, uColor: { value: new T.Color(o.color).multiplyScalar(o.power) }, uAlpha: { value: o.alpha }, uStyle: { value: STYLES[style] }, uStart: { value: clock.value }, uOnce: { value: o.once ? 1 : 0 } },
     }));
     this.frustumCulled = false;
     this.renderOrder = shiny ? 6 : 5;

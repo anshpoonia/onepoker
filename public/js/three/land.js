@@ -3,7 +3,7 @@
 // In a map y grows downwards, as on the page; in the world it grows upwards.
 import { T } from './stage.js';
 import { Heap, place, shade } from './heap.js';
-import { KINDS } from './craft.js';
+import { KINDS, bare } from './craft.js';
 
 const PI = Math.PI;
 const WOOD = 'plank:#85603f';
@@ -19,7 +19,7 @@ export const gable = (h, x, y, z, w, d, up, c, end = null) => { // a pitched roo
   const o = 0.9;
   const [a, b, e, f] = [[x - w / 2, y - d / 2 - o, z - o * 0.6], [x + w / 2, y - d / 2 - o, z - o * 0.6], [x + w / 2, y + d / 2 + o, z - o * 0.6], [x - w / 2, y + d / 2 + o, z - o * 0.6]];
   const [r, s] = [[x - w / 2, y, z + up], [x + w / 2, y, z + up]];
-  h.tri(a, b, s, c); h.tri(a, s, r, c); h.tri(e, f, r, c); h.tri(e, r, s, c);
+  h.quad(a, b, s, r, c); h.quad(e, f, r, s, c); h.tri(a, f, e, c); h.tri(a, e, b, c); // both slopes, and the underside (the ink needs it)
   const i = 0.7;
   h.tri([x - w / 2 + i, y + d / 2, z], [x - w / 2 + i, y - d / 2, z], [x - w / 2 + i, y, z + up - 0.4], end || c);
   h.tri([x + w / 2 - i, y - d / 2, z], [x + w / 2 - i, y + d / 2, z], [x + w / 2 - i, y, z + up - 0.4], end || c);
@@ -83,6 +83,7 @@ export function land(xs, ys, height, paint, material) {
   g.setAttribute('kind', new T.Float32BufferAttribute(kind, 1));
   g.setIndex(idx);
   g.computeVertexNormals();
+  bare(g, false);
   const m = new T.Mesh(g, material);
   m.receiveShadow = true;
   return m;
@@ -137,6 +138,7 @@ export function plant(parent, material, shape, spots, height = () => 0, v = 0) {
   const [m, q, Z] = [new T.Matrix4(), new T.Quaternion(), new T.Vector3(0, 0, 1)];
   spots.forEach(([x, y, s, a, tall = 1], i) => { q.setFromAxisAngle(Z, a); t.setMatrixAt(i, m.compose(new T.Vector3(x, -y, height(x, y) - 0.4), q, new T.Vector3(s, s, s * tall))); });
   t.castShadow = t.receiveShadow = true;
+  t.outline = !['wheat', 'reeds'].includes(shape); // too thin for ink round them
   t.frustumCulled = false;
   parent.add(t);
   return t;

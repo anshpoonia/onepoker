@@ -473,7 +473,7 @@ export function onClick(t) {
     case 'next': act('next'); return true;
     case 'settings': ctx.openTab('host'); return true;
     case 'full': fullScreen(); t.blur(); return true;
-    case 'reset-scores': if (confirm('Reset everyone’s wins?')) ctx.send({ t: 'reset' }); return true;
+    case 'reset-scores': ctx.ask('Reset everyone’s wins?').then((ok) => ok && ctx.send({ t: 'reset' })); return true;
     default: return false;
   }
 }

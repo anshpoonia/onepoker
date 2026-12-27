@@ -167,4 +167,4 @@ is close to holding one, the rules in short and a table of chances.
   free host, a new version or a restart can clear it.)
 - **The dice are fair.** The server rolls them with a secure random generator, so no browser can
   touch them. Robots use the same dice, and never look at your cards or your mission.
-- **Slow device?** *Graphics* in the Players tab goes from *Best* down to *Light* and *Flat, no 3D*. On *Auto* it eases off by itself.
+- **Slow device?** Untick *3D scenes behind the game* in the Players tab. Same game, flat picture.

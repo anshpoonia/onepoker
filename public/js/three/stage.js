@@ -1,23 +1,19 @@
 // The common ground for every 3D view except Sovereign's sky.
 //
 // One world unit is one CSS pixel, and the floor (z = 0) lines up exactly with the page, so
-// anything flat can be placed with ordinary page coordinates. There are two lenses:
+// anything flat can be placed with ordinary page coordinates. The camera looks straight down
+// through a shifted lens, like an architect's: the floor isn't distorted at all, but things that
+// stand up show their front. So a board in 3D is exactly where its buttons are, and the buttons
+// stay flat and sharp. (A view with nothing on the page to line up with may lean a real camera: `tilt`.)
 //
-//   tilt   a real camera leaning back from the table. The page leans with it: the element
-//          holding the buttons gets the same tilt in CSS (see ../lens.js), so they lie in the world.
-//   lean   a shifted lens, like an architect's camera: the floor isn't distorted at all, but
-//          things that stand up show their front.
-//
-// With `bleed` the picture fills the whole window, behind the panels, and still lines up with
-// its host. How much is drawn follows look.js: contact shadows and glow, glow only, or neither.
-// A scene with weather in it keeps moving gently (`breeze`); otherwise nothing is drawn unless
-// something moves, and nothing at all is while the page is hidden or has been left alone.
+// With `bleed` the picture fills the whole window, behind the panels, and still lines up with its host.
+// Nothing is drawn unless something moves. A scene with weather in it (`breeze`) keeps moving, at the
+// screen's own speed, until it's been left alone for a while. On a slow device the picture gets a little
+// coarser, and then the breeze drops; a view is never torn down and built again.
 import * as T from '../vendor/three/three.module.min.js';
-import { easeOff, graphics, level } from '../look.js';
 import { Air, PARTY } from './air.js';
-import { clock, forgetNoise } from './craft.js';
-import { Post } from './post.js';
-import { MOODS, reflections } from './sky.js';
+import { INK, clock, drawInk, forgetNoise, outliner } from './craft.js';
+import { MOODS, Paper } from './sky.js';
 
 export { T };
 
@@ -31,6 +27,9 @@ export function tint(name) {
   return new T.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, T.SRGBColorSpace);
 }
 export const css = (color) => `#${color.getHexString()}`;
+
+/** How far a leaning camera stands from the middle of a host this big. */
+export const distanceFor = (w, h) => Math.round(Math.max(1000, Math.max(w * 0.9, h) * 1.9));
 
 export const ease = (t) => 1 - (1 - t) ** 3;
 export const swing = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -48,13 +47,13 @@ export function paint(w, h, fn) {
   return t;
 }
 
-const LONELY = 100_000; // after this long without anybody touching anything, the breeze drops
+const LONELY = 40_000; // after this long without anybody touching anything, the breeze drops
+const MOST = 3.4e6; // pixels, so a big screen can't sink a small graphics card
 
 export class Stage {
   constructor(host, opts = {}) {
     this.host = host;
     this.opts = opts;
-    this.level = opts.above ? 1 : level();
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'stage3d';
@@ -62,28 +61,31 @@ export class Stage {
     this.bleed = !!opts.bleed && !opts.above;
     if (this.bleed) document.getElementById('backdrop').append(this.canvas);
     else if (opts.above) host.append(this.canvas); else host.prepend(this.canvas);
-    this.gl = new T.WebGLRenderer({ canvas: this.canvas, antialias: this.level < 2, alpha: !this.bleed, powerPreference: 'high-performance' });
+    this.gl = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: !this.bleed, powerPreference: 'high-performance' });
+    this.gl.autoClear = false;
     this.gl.shadowMap.enabled = true;
-    this.gl.shadowMap.type = T.PCFSoftShadowMap;
-    this.gl.shadowMap.autoUpdate = !this.bleed; // otherwise shadows are redrawn when something has moved, and now and then for the breeze
+    this.gl.shadowMap.type = T.PCFShadowMap;
+    this.gl.shadowMap.autoUpdate = false; // shadows are redrawn when something has moved, not for the breeze
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (!this.dead) opts.lost?.(); });
-    if (this.bleed && this.level > 1 && Post.can(this.gl)) this.post = new Post(this.gl, { shade: this.level > 2 });
 
     this.scene = new T.Scene();
-    this.fill = new T.HemisphereLight(0xfff6ea, 0x4a3a30, 1);
-    this.key = new T.DirectionalLight(0xfff1dc, 2);
+    this.key = new T.DirectionalLight(0xffffff, 1);
     this.key.castShadow = true;
-    const size = this.level > 2 ? 2048 : 1024;
-    this.key.shadow.mapSize.set(size, size);
-    this.key.shadow.bias = -0.0005;
-    this.key.shadow.normalBias = 0.9;
-    this.scene.add(this.fill, this.key, this.key.target);
+    this.key.shadow.mapSize.set(2048, 2048);
+    this.key.shadow.bias = -0.0006;
+    this.key.shadow.normalBias = 1.1;
+    this.scene.add(this.key, this.key.target);
+    this.pen = outliner();
+    this.nib = opts.nib || 1.7; // how thick the ink round things is, in CSS pixels
+    if (this.bleed) { this.paper = new Paper(); this.scene.add(this.paper); }
     this.cam = new T.PerspectiveCamera();
+    this.pan = { x: 0, y: 0 }; // how far a map has been dragged, so the printed dots go along with it
     this.moves = new Set();
     this.tilt = opts.tilt || 0;
-    this.setMood(opts.mood || 'lounge');
+    this.sharp = 1;
     this.frame = this.frame.bind(this);
     this.wake = this.wake.bind(this);
+    this.setMood(opts.mood || 'lounge');
     this.touched = performance.now();
     if (opts.breeze) for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(e, this.wake, { passive: true });
     this.onWindow = () => this.resize();
@@ -91,41 +93,35 @@ export class Stage {
     this.resize();
   }
 
-  /** The light, the sky things reflect, the haze, and how the film is developed. Give it a time to get there gradually. */
+  /** The light and the paper: a name from sky.js, or the values themselves. Give it a time to get there gradually. */
   setMood(name, ms = 0) {
     const m = typeof name === 'string' ? MOODS[name] : name;
     if (m === this.mood) return;
     const old = this.mood;
     this.mood = m;
-    const env = reflections(this.gl, m);
-    this.env?.dispose();
-    this.env = env;
-    this.scene.environment = env.texture;
-    if (this.bleed) this.scene.background = new T.Color(m.fog?.[0] || m.horizon);
     const c = (x) => new T.Color(x);
-    const to = { sun: c(m.sun), sky: c(m.sky), ground: c(m.ground) };
-    const from = { sun: this.key.color.clone(), sky: this.fill.color.clone(), ground: this.fill.groundColor.clone(), p: this.key.intensity, f: this.fill.intensity, e: this.scene.environmentIntensity, dir: new T.Vector3(...(old || m).from) };
-    const dir = new T.Vector3(...m.from);
-    const film = this.post?.look;
-    const was = film && { ...film };
-    const list = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
-    const go = (k) => {
-      this.key.color.lerpColors(from.sun, to.sun, k);
-      this.fill.color.lerpColors(from.sky, to.sky, k);
-      this.fill.groundColor.lerpColors(from.ground, to.ground, k);
-      this.key.intensity = from.p + (m.power - from.p) * k;
-      this.fill.intensity = from.f + (m.fill - from.f) * k;
-      this.scene.environmentIntensity = from.e + (m.env - from.e) * k;
-      this.sun = from.dir.clone().lerp(dir, k);
-      this.key.shadow.radius = m.soft;
-      if (film) for (const [n, v] of Object.entries(m.film)) film[n] = Array.isArray(v) ? list(was[n], v, k) : was[n] + (v - was[n]) * k;
+    const [lit, shade, dir] = [c(m.lit), c(m.shade), new T.Vector3(...m.from)];
+    const paper = this.paper?.material.uniforms;
+    const to = [c(m.paper[0]), c(m.paper[1]), c(m.print)];
+    if (!old || !ms) {
+      this.ink = { lit, shade, vivid: m.vivid };
+      this.sun = dir;
+      this.paper?.set(m);
       if (this.W) this._light();
-    };
-    if (old && ms) this.move(ms, (t) => go(swing(t))); else go(1);
-    if (!this.post) { this.gl.toneMapping = this.bleed ? T.NeutralToneMapping : T.NoToneMapping; this.gl.toneMappingExposure = (m.film.exposure || 1); }
+      this.draw();
+      return;
+    }
+    const was = { ...this.ink, sun: this.sun.clone(), paper: paper && [paper.uA.value.clone(), paper.uB.value.clone(), paper.uC.value.clone()] };
+    this.move(ms, (t) => {
+      const k = swing(t);
+      this.ink = { lit: was.lit.clone().lerp(lit, k), shade: was.shade.clone().lerp(shade, k), vivid: was.vivid + (m.vivid - was.vivid) * k };
+      this.sun = was.sun.clone().lerp(dir, k);
+      if (paper) [paper.uA, paper.uB, paper.uC].forEach((u, i) => u.value.lerpColors(was.paper[i], to[i], k));
+      this._light();
+    });
   }
 
-  /** The tilted camera: how far it leans (radians) and how far away it is. Must match the page's own tilt. */
+  /** A real camera: how far it leans (radians) and how far away it is. */
   setLens(tilt, distance) {
     if (this.tilt === tilt && this.distance === distance) return;
     this.tilt = tilt;
@@ -145,20 +141,8 @@ export class Stage {
     }
     if (w === this.w && h === this.h && W === this.W && H === this.H && left === this.left && top === this.top) return;
     Object.assign(this, { w, h, left, top });
-    if (W !== this.W || H !== this.H) {
-      this.W = W;
-      this.H = H;
-      const most = [1, 1.6e6, 2.4e6, graphics() === 'best' ? 5.6e6 : 3.3e6][this.level]; // pixels, so a big screen can't sink a small graphics card
-      const ratio = Math.min(devicePixelRatio || 1, this.level > 2 ? 2 : this.level > 1 ? 1.6 : 1.5, Math.sqrt((this.bleed ? most : 1e9) / (W * H)));
-      this.gl.setPixelRatio(this.bleed ? Math.max(0.8, ratio) : Math.min(devicePixelRatio || 1, 2));
-      this.gl.setSize(W, H, false);
-      this.slow = 0;
-      const px = this.gl.getPixelRatio();
-      this.post?.setSize(W * px, H * px);
-    }
-    // where the middle of the host is on the canvas: the world's 0, 0
-    const [cx, cy] = [left + w / 2, top + h / 2];
-    if (this.post) this.post.look.centre = [cx / W, 1 - cy / H];
+    if (W !== this.W || H !== this.H) { this.W = W; this.H = H; this._size(); }
+    const [cx, cy] = [left + w / 2, top + h / 2]; // where the middle of the host is on the canvas: the world's 0, 0
     let near;
     if (this.tilt) {
       const d = this.distance || Math.max(1100, h * 2.4);
@@ -171,7 +155,7 @@ export class Stage {
       this.cam.projectionMatrix.makePerspective(-cx * k, (W - cx) * k, cy * k, -(H - cy) * k, near, d * 9);
       this.cam.far = d * 9;
     } else {
-      const far = Math.max(900, Math.max(w, h) * 1.35) * (this.opts.far || 1); // further away: standing things splay less
+      const far = Math.max(1100, Math.max(w, h) * 1.5) * (this.opts.far || 1); // further away: standing things splay less
       const shift = far * (this.opts.lean ?? 0.5);
       this.far = far;
       this.shift = shift;
@@ -182,19 +166,25 @@ export class Stage {
       this.cam.projectionMatrix.makePerspective(-cx * k, (W - cx) * k, (cy + shift) * k, (-(H - cy) + shift) * k, near, far * 1.6);
       this.cam.far = far * 1.6;
     }
+    this.unit = 1 / this.far;
     this.cam.near = near;
     this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert();
     this.cam.updateMatrixWorld();
-    if (this.post) this.post.look.focus = this.far;
-    const fog = this.mood.fog;
-    this.scene.fog = this.bleed && fog ? new T.Fog(fog[0], this.far * fog[1], this.far * fog[2]) : null;
+    if (this.paper) { const u = this.paper.material.uniforms; u.uSize.value.set(W, H); u.uAt.value.set(cx / W, 1 - cy / H); }
     this._light();
     this.draw();
   }
 
+  _size() {
+    const { W, H } = this;
+    const ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(MOST / (W * H)));
+    this.gl.setPixelRatio(Math.max(0.75, ratio * this.sharp));
+    this.gl.setSize(W, H, false);
+  }
+
   _light() {
-    const reach = Math.hypot(this.W, this.H) * (this.tilt ? 0.66 : 0.52) + 20;
-    const [x, y] = this.bleed ? [this.W / 2 - (this.left + this.w / 2), -(this.H / 2 - (this.top + this.h / 2)) + (this.tilt ? reach * 0.12 : 0)] : [0, 0];
+    const reach = this.reach || Math.hypot(this.W, this.H) * (this.tilt ? 0.66 : 0.52) + 20; // how far from the middle things throw shadows
+    const [x, y] = this.bleed && !this.reach ? [this.W / 2 - (this.left + this.w / 2), -(this.H / 2 - (this.top + this.h / 2)) + (this.tilt ? reach * 0.12 : 0)] : [0, 0];
     this.key.target.position.set(x, y, 0);
     this.key.target.updateMatrixWorld();
     this.key.position.copy(this.sun).normalize().multiplyScalar(reach * 1.5).add(this.key.target.position);
@@ -218,6 +208,14 @@ export class Stage {
     return { x: (sx * (d + Y * s)) / d, y: Y };
   }
 
+  /** The other way, for a point at any height: where in the host it's seen. */
+  seen(x, y, z = 0) {
+    if (!this.tilt) { const k = this.far / (this.far - z); return { x: this.w / 2 + x * k, y: this.h / 2 - ((y + this.shift) * k - this.shift) }; }
+    const [s, c, d] = [Math.sin(this.tilt), Math.cos(this.tilt), this.far];
+    const k = d / (d - z * c + y * s);
+    return { x: this.w / 2 + x * k, y: this.h / 2 - (y * c + z * s) * k };
+  }
+
   /** The middle of an element, and its real size (even while it's popping in). */
   measure(el) {
     const b = el.getBoundingClientRect();
@@ -237,9 +235,9 @@ export class Stage {
     return m;
   }
 
-  /** Add something that floats (see air.js). Left out where the device is taking it easy. */
+  /** Add something that floats (see air.js). */
   air(style, from, opts, parent = this.scene) {
-    if (this.calm || this.level < 2) return null;
+    if (this.calm) return null;
     const a = new Air(style, from, opts);
     parent.add(a);
     return a;
@@ -266,18 +264,18 @@ export class Stage {
 
   wake() {
     this.touched = performance.now();
-    if (this.opts.breeze && !this.raf) this._ask();
+    if (this.opts.breeze && !this.raf && this.breezy) this._ask();
   }
 
-  get breezy() { return this.opts.breeze && !this.calm && this.level > 1 && performance.now() - this.touched < LONELY; }
+  get breezy() { return this.opts.breeze && !this.calm && !this.still && performance.now() - this.touched < LONELY; }
 
   frame(now = performance.now()) {
     this.raf = 0;
-    if (this.dead) return;
+    if (this.dead || !this.W) return;
     const busy = this.moves.size > 0 || !!this.alive || this.stale;
-    if (!busy && this.breezy && now - (this.drawn || 0) < 30) { this._ask(); return; } // the breeze needs only half as many pictures
     this.stale = false;
-    this._pace(now, busy);
+    if (this.bleed && busy) this.resize(); // whatever has moved it, it's drawn where the page has it now
+    this._pace(now);
     if (!this.calm) clock.value = now / 1000;
     const at = performance.now();
     for (const m of [...this.moves]) {
@@ -286,26 +284,36 @@ export class Stage {
       if (t >= 1) { this.moves.delete(m); m.done?.(); }
     }
     this.tick?.(at);
-    this.count = (this.count || 0) + 1;
-    if (this.bleed && (busy || this.shadowy || this.count % 5 === 0)) { this.gl.shadowMap.needsUpdate = true; this.shadowy = false; }
-    if (this.post) this.post.render(this.scene, this.cam, clock.value); else this.gl.render(this.scene, this.cam);
-    this.drawn = now;
-    if (this.moves.size || this.alive || this.breezy) this._ask();
+    if (busy || this.shadowy) { this.gl.shadowMap.needsUpdate = true; this.shadowy = false; }
+    this.render();
+    this.running = !!(this.moves.size || this.alive || this.breezy);
+    if (this.running) this._ask();
   }
 
-  /** On Auto, notice when this device can't keep up, and draw less. */
-  _pace(now, busy) {
-    if (!this.post || graphics() !== 'auto' || document.hidden) return;
+  /** The picture, and then the ink round things. */
+  render() {
+    const px = this.gl.getPixelRatio();
+    INK.uLit.value.copy(this.ink.lit);
+    INK.uShade.value.copy(this.ink.shade);
+    INK.uVivid.value = this.ink.vivid;
+    INK.uPx.value = px;
+    INK.uOrigin.value.set((this.left + this.w / 2 + this.pan.x) * px, (this.H - this.top - this.h / 2 + this.pan.y) * px);
+    this.gl.clear();
+    this.gl.render(this.scene, this.cam);
+    if (this.nib > 0) drawInk(this.gl, this.scene, this.cam, this.pen, this);
+  }
+
+  /** Notice when this device can't keep up: a coarser picture first, then no breeze. */
+  _pace(now) {
     const gap = now - (this.last || 0);
     this.last = now;
-    if (!busy || gap > 250) return; // the first after a pause says nothing
+    if (!this.running || gap > 250 || document.hidden) return; // the first after a pause says nothing
     (this.gaps ||= []).push(gap);
-    if (this.gaps.length < 80) return;
-    const mid = this.gaps.sort((a, b) => a - b)[40];
+    if (this.gaps.length < 50) return;
+    const mid = this.gaps.sort((a, b) => a - b)[25];
     this.gaps = [];
-    this.slow = mid > 40 ? (this.slow || 0) + 1 : 0; // twice running, so one busy moment isn't held against anybody
-    if (this.slow > 1 && easeOff()) {
-      this.slow = 0; this.post.shade = level() > 2; if (level() < 2) this.opts.lost?.('slow'); }
+    if (mid < 24) return;
+    if (this.sharp > 0.5) { this.sharp *= 0.8; this._size(); } else this.still = true;
   }
 
   /** Free everything under an object (geometries and materials marked `shared` are kept). */
@@ -327,8 +335,7 @@ export class Stage {
       o.geometry?.dispose();
       for (const m of [o.material].flat()) if (m) { m.map?.dispose(); m.dispose(); }
     });
-    this.env?.dispose();
-    this.post?.dispose();
+    this.pen.dispose();
     this.kit?.dispose();
     forgetNoise();
     this.gl.dispose();

@@ -4,21 +4,20 @@
 // Nothing here depends on roles or moves, so there is nothing to read from it.
 //
 //   sync({ time, people: [{ x, y, alive }] })    x, y: % of the players' area
-import { T, Stage, swing } from './stage.js';
+import { T, Stage, distanceFor, swing } from './stage.js';
 import { Heap, place } from './heap.js';
 import { craft } from './craft.js';
 import { MOODS } from './sky.js';
 import { cone, cottage, cuts, drum, gable, land, noise, panes, plant, step, wall, wild } from './land.js';
-import { distanceFor } from '../lens.js';
 
 const PI = Math.PI;
 const TILT = 0.92;
-const TIMES = { //  the light, how bright windows and lamps are, the fire, mist
-  night: [{ ...MOODS.night, from: [0.6, -0.3, 0.9], power: 2.1, fill: 0.85, fog: ['#18223e', 1.15, 2.7] }, 3.4, 2.6, 0.2],
-  dawn: [{ ...MOODS.golden, sun: '#ffc9a0', sky: '#e8d6e2', horizon: '#f2c9b4', power: 2.6, fog: ['#dcc3bb', 1.3, 3.1] }, 1.2, 0.8, 0.26],
-  day: [{ ...MOODS.alpine, fog: ['#c3d2d8', 1.5, 3.6] }, 0.35, 0, 0],
-  dusk: [{ ...MOODS.dusk, sun: '#ffb58a', sky: '#a9a4d2', power: 2.5, fog: ['#8f6a78', 1.2, 3] }, 2.4, 0.75, 0.1],
-  blood: [{ ...MOODS.dusk, sun: '#ff6b52', sky: '#a87884', horizon: '#b5483f', top: '#3a1c28', fog: ['#5c2a2c', 1.1, 2.7] }, 1.6, 1.2, 0.18],
+const TIMES = { // the light, how bright windows are, how big the fire is, and how far its light goes
+  night: [{ ...MOODS.night, lit: '#7f9cf0', shade: '#232a66', from: [0.5, -0.5, 0.9], paper: ['#0c1030', '#34337a'] }, 1.9, 0.85],
+  dawn: [{ ...MOODS.golden, lit: '#ffdccb', shade: '#8a6fb8' }, 0.9, 0.5],
+  day: [{ ...MOODS.noon }, 0, 0],
+  dusk: [{ ...MOODS.dusk, lit: '#ffc7a6', shade: '#6a55a4' }, 1.5, 0.7],
+  blood: [{ ...MOODS.dusk, lit: '#ff8f7a', shade: '#6b1f4a', paper: ['#5a1238', '#e2574f'] }, 1.2, 0.8],
 };
 const WALLS = ['plaster:#ecdfc6', 'plaster:#dfc9a6', 'stone:#b5a892', 'plaster:#e6d9c8', 'plank:#a57c56'];
 const ROOFS = ['thatch:#a98a54', 'slate:#8f5242', 'slate:#6d6a68', 'thatch:#94784a', 'slate:#4f6b62'];
@@ -43,13 +42,17 @@ function home(h, i, alive) {
   }
 }
 
+const LAND = ['#78a94f', '#dcb878', '#a297b4']; // grass, trodden earth, bare rock
+const BARE = LAND.map((c) => new T.Color(c));
+
 export class View extends Stage {
   constructor(host, opts) {
     super(host, { bleed: true, breeze: true, tilt: TILT, mood: TIMES.dusk[0], ...opts });
     this.homes = [];
-    this.earth = craft({ envMapIntensity: 0.3, damp: 0 });
-    this.scenery = craft({ envMapIntensity: 0.5 });
-    this.fire = new T.PointLight('#ff9a52', 0, 0, 0);
+    this.earth = craft({ outline: false, bands: LAND });
+    this.scenery = craft({ nib: 0.8 });
+    this.scenery.color.setScalar(1.15);
+    this.fire = new T.PointLight('#ff9a52', 0, 1, 0);
     this.scene.add(this.fire);
     this.time = null;
   }
@@ -94,20 +97,15 @@ export class View extends Stage {
       const up = step(20, 900, out);
       return noise(x / 34, y / 34) * 2.4 * step(0, 30, out) + up * (30 + (y > 0 ? 560 : 90) * wild(x * 0.6 + 70, y * 0.6)) + step(10, 90, out) * 9 * noise(x / 46, y / 46);
     };
-    const c1 = new T.Color('#6f8250'); const c2 = new T.Color('#8c935e'); const dirt = new T.Color('#9a8560'); const moss = new T.Color('#52663f'); const rock = new T.Color('#8b8480');
     const lanes = this.spots.map((s) => [s.x, s.y - 24 * size]);
     const lane = (x, y) => { let m = 1e9; for (const [a, b] of lanes) { const t = Math.max(0, Math.min(1, (x * a + y * b) / (a * a + b * b))); m = Math.min(m, Math.hypot(x - a * t, y - b * t)); } return m; };
     const ring = Math.min(150, far * 0.42) * (slim ? 0.72 : 1);
     this.town.add(land(cuts(-2300, 2300, -far - 60, far + 60, 11, 60), cuts(-2700, 900, -far - 80, far + 60, 11, 60), height, (x, y_, z, c) => {
       const y = -y_;
-      const n = noise(x / 40 + 6, y / 40);
-      c.copy(c1).lerp(c2, n).lerp(moss, step(0.55, 0.8, wild(x + 200, y)));
       const path = Math.min(lane(x, y), Math.abs(Math.hypot(x, y) - ring * 1.02) + 4);
-      const worn = 1 - step(5, 13 + n * 7, path);
-      if (Math.hypot(x, y) < ring) { c.copy(dirt); return 'earth'; }
-      if (worn > 0) c.lerp(dirt, worn * 0.85);
-      if (z > 190) c.lerp(rock, step(190, 300, z));
-      return worn > 0.6 ? 'earth' : z > 250 ? 'rock' : 'grass';
+      c.copy(BARE[0]).lerp(BARE[1], Math.hypot(x, y) < ring ? 1 : 1 - step(1, 19 + noise(x / 40 + 6, y / 40) * 5, path));
+      if (z > 200) c.lerp(BARE[2], step(200, 260, z));
+      return 'wild';
     }, this.earth));
     const h = new Heap();
     // the square: flagstones round a fire, logs to sit on, a well, lamps
@@ -137,7 +135,7 @@ export class View extends Stage {
     let seed = 41;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const grow = { fir: [], oak: [], farfir: [], faroak: [], bush: [], rock: [] };
-    const lots = this.level > 2 ? 1 : this.level > 1 ? 0.65 : 0.4;
+    const lots = 0.6;
     for (let i = 0; i < 4200 * lots; i++) {
       const [x, y] = [(rnd() - 0.5) * 3600, -far - 260 + rnd() * (far + 2100)];
       const out = clear(x, y);
@@ -150,9 +148,8 @@ export class View extends Stage {
     for (const [kind, list] of Object.entries(grow)) plant(this.town, this.scenery, kind, list, height);
     this.far = this.distance;
     this.reach = far;
-    this.life = { fire: this.air('ember', { box: [-9, -9, 8, 9, 9, 20], n: 34 }, { life: 3, size: 1.7, drift: [4, 2, 22], scatter: 12, color: '#ff9a4a', power: 3.4, alpha: 0.95 }, this.town), smoke: this.air('smoke', [[0, 0, 22]], { each: 9, life: 7, size: 9, grow: 3.4, drift: [7, 3, 15], scatter: 9, color: '#6b6260', alpha: 0.32 }, this.town),
-      fly: this.air('firefly', { box: [-far * 1.25, -far, 6, far * 1.25, far * 1.2, 46], n: 90 }, { size: 3, scatter: 26, color: '#d8ff7a', power: 2.6, alpha: 0 }, this.town),
-      mist: this.air('steam', Array.from({ length: 16 }, () => [(rnd() - 0.5) * far * 3, (rnd() - 0.35) * far * 2.6, 9]), { each: 3, life: 30, size: 120, grow: 1.4, drift: [5, 0, 0.3], scatter: 40, color: '#b9c4d8', alpha: 0 }, this.town) };
+    this.life = { fire: this.air('ember', { box: [-9, -9, 8, 9, 9, 20], n: 34 }, { life: 3, size: 3, drift: [4, 2, 22], scatter: 12, color: '#ffc04a', alpha: 1 }, this.town), smoke: this.air('smoke', [[0, 0, 22]], { each: 6, life: 5, size: 8, grow: 2.2, drift: [7, 3, 15], scatter: 7, color: '#e8dfe0' }, this.town),
+      fly: this.air('firefly', { box: [-far * 1.25, -far, 6, far * 1.25, far * 1.2, 46], n: 90 }, { size: 4.5, scatter: 26, color: '#e9ff9a', alpha: 1 }, this.town) };
     this.chimneys = null;
     if (this.time) { const t = this.time; this.time = null; this._hour(t, true); }
   }
@@ -175,30 +172,22 @@ export class View extends Stage {
     this.shadowy = true;
     if (this.smoke) this.drop(this.smoke);
     const lit = this.homes.map((q, j) => q?.alive && [this.spots[j].x + 13.3 * this.spots[j].k, this.spots[j].y + 3.4 * this.spots[j].k, 52 * this.spots[j].k]).filter(Boolean);
-    this.smoke = lit.length ? this.air('smoke', lit, { each: 6, life: 8, size: 4.4, grow: 3.4, drift: [4, 2, 8], scatter: 5, color: '#b5adab', alpha: 0.36 }, this.town) : null;
+    this.smoke = lit.length ? this.air('smoke', lit, { each: 4, life: 7, size: 4, grow: 2.6, drift: [4, 2, 8], scatter: 5, color: '#f1ebe6' }, this.town) : null;
   }
 
   _hour(time, now = false) {
     if (time === this.time) return;
     const first = !this.time || now;
     this.time = time;
-    const [mood, glow, fire, mist] = TIMES[time] || TIMES.dusk;
-    const ms = first ? 0 : 2200;
+    const [mood, glow, fire] = TIMES[time] || TIMES.dusk;
+    const ms = first ? 0 : 1800;
     if (mood !== this.mood) this.setMood(mood, ms);
-    this.scene.background = this.scene.background || new T.Color();
-    const fog = new T.Color(mood.fog[0]);
-    const from = { glow: this.scenery.knobs.uGlow.value, fire: this.fire.intensity, mist: this.life?.mist?.alpha || 0, fly: this.life?.fly?.alpha || 0, back: this.scene.fog?.color.clone() || fog.clone() };
-    this.scene.fog = new T.Fog(from.back, this.distance * mood.fog[1], this.distance * mood.fog[2]);
-    const fly = time === 'night' ? 1 : time === 'dusk' ? 0.6 : 0;
+    const from = { glow: this.scenery.knobs.uGlow.value, fire: this.fire.intensity };
     const set = (k) => {
-      const mix = (a, b) => a + (b - a) * k;
-      this.scenery.knobs.uGlow.value = mix(from.glow, glow);
-      this.fire.intensity = mix(from.fire, fire);
-      this.scene.fog.color.lerpColors(from.back, fog, k);
-      this.scene.background.copy(this.scene.fog.color);
-      if (this.life?.mist) this.life.mist.alpha = mix(from.mist, mist);
-      if (this.life?.fly) this.life.fly.alpha = mix(from.fly, fly);
+      this.scenery.knobs.uGlow.value = from.glow + (glow - from.glow) * k;
+      this.fire.intensity = from.fire + (fire - from.fire) * k;
     };
+    if (this.life?.fly) this.life.fly.visible = time === 'night' || time === 'dusk';
     this.flames.visible = fire > 0;
     for (const a of [this.life?.fire, this.life?.smoke]) if (a) a.visible = fire > 0;
     if (ms) this.move(ms, (t) => set(swing(t))); else set(1);
@@ -209,8 +198,8 @@ export class View extends Stage {
     const f = 1 + 0.13 * Math.sin(now * 0.011) + 0.09 * Math.sin(now * 0.027 + 2);
     this.flames.scale.set(1.25, 1.25, 1.25 * f);
     this.fire.position.set(this.town.position.x, this.town.position.y, 62);
-    this.fire.distance = this.reach * 1.5;
-    this.fire.color.setRGB(1, 0.52 + 0.05 * f, 0.24);
+    this.fire.distance = this.reach * (0.98 + 0.03 * f);
+    
   }
 
   dispose() {

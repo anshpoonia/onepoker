@@ -64,7 +64,7 @@ export function mount(c) {
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = '<span class="pill" id="so-pill"></span><span class="pill subtle" id="so-pill2"></span>';
   const v = $('#so-valley');
-  D.lens = new Lens(v, $('#so-world'), { box: BOX, tilt: 40, first: firstView, room: () => (D.mode_ === 'all' ? { right: $('#so-mat').offsetWidth + 14, top: 6, bottom: 4, left: 4 } : { top: 4, bottom: 4 }), change: applyView });
+  D.lens = new Lens(v, $('#so-world'), { box: BOX, first: firstView, room: () => (D.mode_ === 'all' ? { right: $('#so-mat').offsetWidth + 14, top: 6, bottom: 4, left: 4 } : { top: 4, bottom: 4 }), change: applyView });
   $('#so-file').addEventListener('change', (e) => onFile(e.target));
   D.fx = open3D(v, 'soot', {});
   D.size = new ResizeObserver(() => layout());
@@ -120,7 +120,7 @@ function firstView(all, lens) {
   if (all.k >= 0.56) return all;
   const { w, h } = lens.size;
   const k = 0.8;
-  const q = lens.under(w / 2, h / 2);
+  const q = { x: w / 2, y: h / 2 };
   return lens.settle({ k, x: q.x - BOX.w * k * 0.34, y: q.y - BOX.h * k * 0.5 });
 }
 const show = (p, cover) => { if (D.lens.view && D.lens.view.k > D.lens.fit * 1.05) D.lens.show(p, cover); };
@@ -304,7 +304,7 @@ function syncFx() {
   const m = D.st && live();
   const goal = D.st ? targets(D.st) : { ways: {} };
   D.fx.sync({
-    view: D.lens.view, tilt: D.lens.tilt, distance: D.lens.distance, round: m?.round_no || 1, rounds: m?.rounds || 8, era: m?.era || 'canal', board: m?.board || {}, links: m?.links || {}, last: m?.last, seq: m?.seq || 0, game: D.st?.room.game_no || 0,
+    view: D.lens.view, round: m?.round_no || 1, rounds: m?.rounds || 8, era: m?.era || 'canal', board: m?.board || {}, links: m?.links || {}, last: m?.last, seq: m?.seq || 0, game: D.st?.room.game_no || 0,
     house: m ? Object.fromEntries(m.players.map((p) => [p.id, p.house])) : {}, colours: COLOUR, open: m ? Object.keys(R.MARKETS).filter((k) => m.stalls[k].some(([w]) => w)) : Object.keys(R.MARKETS),
     at: D.at, ways: goal.ways,
   });
@@ -787,14 +787,14 @@ export function onClick(t) {
     case 'undo': case 'done': send(g); return true;
     case 'house': ctx.send({ t: 'house', house: st.room.picks?.[st.me] === k ? null : k }); return true;
     case 'bots': ctx.send({ t: 'settings', settings: { robots: clamp(st.room.settings.robots + Number(t.dataset.d), 0, 4 - st.players.length) } }); return true;
-    case 'takeover': { const p = row(t.dataset.p); if (confirm(`Run ${R.HOUSES[p.house][0]} for the rest of the game?`)) ctx.send({ t: 'takeover', seat: p.id }); return true; }
+    case 'takeover': { const p = row(t.dataset.p); ctx.ask(`Run ${R.HOUSES[p.house][0]} for the rest of the game?`).then((ok) => ok && ctx.send({ t: 'takeover', seat: p.id })); return true; }
     case 'claim': ctx.send({ t: 'claim', seat: st.room.save?.claims[t.dataset.p] === st.me ? null : t.dataset.p }); return true;
     case 'dropsave': ctx.send({ t: 'dropsave' }); return true;
     case 'load': $('#so-file').click(); return true;
     case 'save': ctx.send({ t: 'save' }); return true;
     case 'back': ctx.send({ t: 'back' }); return true;
     case 'auto': storage.set('felt.soot.auto', t.checked); return true;
-    case 'reset-scores': if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' }); return true;
+    case 'reset-scores': ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' })); return true;
     default: return false;
   }
   repaint();

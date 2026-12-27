@@ -2,53 +2,42 @@
    Bluff — table, pile, hand picker, bluff-call reveal
    ===================================================================== */
 :root {
-  --cw-hand: 54px;
+  --cw-hand: 72px;
 }
 
 /* ------------------------------------------------------------ table */
-.table.bluff-table .felt-mark { top: 80%; }
-.table.bluff-table.portrait .felt-mark { display: none; }
-.bz-center { gap: 8px; color: var(--soft); text-align: center; }
+.bz-center { gap: 8px; color: var(--bright); text-align: center; }
 .table.bluff-table.portrait .bz-center { width: 92%; }
-.leaning .table.bluff-table.portrait .bz-center { width: 56%; }
-.bz-center .big { font-size: 18px; font-weight: 700; color: var(--bright); text-shadow: 0 2px 8px rgba(0,0,0,.45); }
+.table.bluff-table.portrait .bz-center > .sub { max-width: 44%; }
+.bz-center .big { font: italic 900 26px/1.05 var(--serif); text-transform: uppercase; color: var(--bright); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
 .bz-center .big b { color: var(--gold); }
-.bz-center .sub { color: rgba(255,255,255,.75); font-size: 13.5px; }
-.bz-center .sub b { color: var(--bright); }
-.bz-rules { font-size: 12.5px !important; }
+.bz-center > .sub { color: var(--bright); font-size: 14.5px; font-weight: 700; }
+.bz-center .sub b { color: var(--gold); }
+.bz-rules { background: var(--panel); border: 2.5px solid var(--ink); border-radius: 7px; padding: 2px 10px; font-size: 13px !important; }
 
-.round-rank { display: flex; align-items: center; gap: 14px; text-align: left; animation: bidPop .35s cubic-bezier(.2,1.4,.4,1) both; }
+.round-rank { display: flex; align-items: center; gap: 16px; text-align: left; animation: bidPop .24s cubic-bezier(.2,1.4,.4,1) both; }
 .rank-card {
-  display: inline-grid; place-items: center; width: 46px; height: 64px; border-radius: 7px; flex: none;
-  background: var(--card); color: var(--card-black); font-weight: 600; font-size: 28px; letter-spacing: -.04em;
-  box-shadow: 0 4px 12px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.08);
-  font-family: var(--serif);
+  display: inline-grid; place-items: center; width: 58px; height: 80px; border-radius: 8px; flex: none;
+  background: var(--card); color: var(--card-black); border: 2.5px solid var(--ink); box-shadow: 3px 4px 0 var(--ink); font: 900 42px/1 var(--serif); letter-spacing: -.04em;
 }
-.rank-name { font: 500 26px/1.1 var(--serif); color: var(--bright); text-transform: capitalize; }
-.pile { position: relative; width: 46px; height: 62px; margin-left: 6px; flex: none; }
-.pile .card { --cw: 40px; position: absolute; left: 0; top: 4px; }
-.pile-cards { width: 46px; height: 62px; }
-.pile-count {
-  position: absolute; right: -12px; bottom: -8px; z-index: 6; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px;
-  background: var(--gold); color: var(--on-gold); font-weight: 700; font-size: 12.5px; display: grid; place-items: center;
-  box-shadow: 0 2px 6px rgba(0,0,0,.45); font-variant-numeric: tabular-nums;
-}
-.claim-trail { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; font-size: 12px; color: rgba(255,255,255,.7); }
-.claim-trail .arrow { opacity: .45; }
-.trail-pass { opacity: .6; font-style: italic; }
-.trail-play b { color: var(--bright); }
-.hint-line { font-size: 12.5px; color: rgba(255,255,255,.72); }
-.hint-line.bad { color: var(--bad); }
-.hint-line b { color: var(--bad); }
+.rank-name { font: italic 900 34px/1 var(--serif); color: var(--bright); text-transform: uppercase; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+.pile { position: relative; width: 62px; height: 84px; margin-left: 10px; flex: none; }
+.pile .card { --cw: 54px; position: absolute; left: 0; top: 4px; }
+.pile-cards { width: 62px; height: 84px; }
+.pile-count { position: absolute; right: -16px; bottom: -8px; z-index: 6; min-width: 30px; height: 30px; padding: 0 7px; border-radius: 15px; background: var(--gold); color: var(--on-gold); border: 2.5px solid var(--ink); font-weight: 850; font-size: 15px; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.claim-trail { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; font-size: 13px; font-weight: 650; color: var(--bright); background: rgb(var(--ink-rgb) / .3); border-radius: 7px; padding: 3px 9px; }
+.trail-pass { opacity: .8; }
+.trail-play b { color: var(--gold); }
+.hint-line { font-size: 13.5px; font-weight: 650; color: var(--soft); }
+.hint-line.bad, .hint-line b { color: var(--bad); }
 
-.stamp.bluff { color: var(--gold); }
-.reveal-cards { display: flex; gap: 6px; justify-content: center; perspective: 600px; }
-.reveal-cards .card { --cw: var(--cw-reveal, 48px); }
-.card.flipin { animation: cardFlip .45s ease both, markTruth .4s ease both; }
-.card.flipin.lie { animation: cardFlip .45s ease both, markLie .4s ease both; }
-@keyframes cardFlip { 0% { transform: rotateY(90deg) translateY(-10px); opacity: 0; } 100% { transform: none; opacity: 1; } }
-@keyframes markTruth { to { box-shadow: 0 0 0 3px var(--green), 0 0 16px color-mix(in srgb, var(--green) calc(.8 * 100%), transparent); } }
-@keyframes markLie { to { box-shadow: 0 0 0 3px var(--red), 0 0 16px color-mix(in srgb, var(--red) calc(.85 * 100%), transparent); } }
+.reveal-cards { display: flex; gap: 9px; justify-content: center; }
+.reveal-cards .card { --cw: var(--cw-reveal, 66px); }
+.card.flipin { animation: cardFlip .34s ease both, markTruth .3s ease both; }
+.card.flipin.lie { animation: cardFlip .34s ease both, markLie .3s ease both; }
+@keyframes cardFlip { 0% { transform: scaleX(0) translateY(-10px); } 100% { transform: none; } }
+@keyframes markTruth { to { box-shadow: 0 0 0 5px var(--green), 0 0 0 7.5px var(--ink); } }
+@keyframes markLie { to { box-shadow: 0 0 0 5px var(--red), 0 0 0 7.5px var(--ink); } }
 
 /* ------------------------------------------------------------ seats */
 .bseat .fan { display: flex; justify-content: center; height: calc(var(--cw-seat) * 1.4); margin-bottom: -10px; position: relative; z-index: 1; }
@@ -57,45 +46,37 @@
 .bseat .fan .card:first-child { margin-left: 0; }
 
 /* ------------------------------------------------------------ dock: hand + controls */
-.bz-dock { gap: 6px; }
-.hand { display: grid; gap: 4px; justify-items: center; padding-top: 14px; width: 100%; min-width: 0; }
+.bz-dock { gap: 8px; } .bz-dock .actions { min-height: 47px; } /* so the hand stays put when the buttons go */
+.hand { display: grid; gap: 5px; justify-items: center; padding-top: 16px; width: 100%; min-width: 0; }
 .hand-row { display: flex; justify-content: center; }
-.hand .card { --cw: var(--cw-hand); cursor: pointer; transition: transform .12s ease, box-shadow .12s; touch-action: manipulation; }
-.hand .card:hover { transform: translateY(-5px); z-index: 2; }
-.hand .card.sel { transform: translateY(-14px); box-shadow: 0 0 0 3px var(--gold), 0 8px 18px rgb(var(--gold-rgb) / .45); z-index: 3; }
-.hand .card.match:not(.sel)::after {
-  content: ""; position: absolute; left: 22%; right: 22%; bottom: -6px; height: 3px; border-radius: 2px; background: rgb(var(--gold-rgb) / .75);
-}
-.rank-picker { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; align-items: center; animation: slideUp .18s ease; }
-.rp-label { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-right: 4px; }
-.rank-btn {
-  position: relative; min-width: 36px; height: 36px; padding: 0 8px; border-radius: 10px; cursor: pointer;
-  background: var(--panel2); border: 1px solid var(--line2); color: var(--text); font: inherit; font-weight: 700;
-  transition: border-color .15s, background .15s, transform .08s; touch-action: manipulation;
-}
-.rank-btn:hover { border-color: var(--line3); }
-.rank-btn:active { transform: scale(.95); }
-.rank-btn.on { border-color: var(--gold2); background: var(--gold-soft); color: var(--gold); box-shadow: 0 0 0 3px rgb(var(--gold-rgb) / .18); }
-.rank-btn .have {
-  position: absolute; top: -7px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; font-style: normal;
-  background: var(--green); color: var(--on-good); font-size: 10.5px; font-weight: 700; display: grid; place-items: center;
-}
+.hand .card { --cw: var(--cw-hand); cursor: pointer; transition: transform .1s ease; touch-action: manipulation; }
+@media (hover: hover) { .hand .card:not(.sel):hover { transform: translateY(-6px); } }
+.hand .card.sel { transform: translateY(-16px); background: color-mix(in srgb, var(--gold) 42%, white); box-shadow: 0 0 0 3.5px var(--gold), 0 0 0 6px var(--ink); }
+.hand .card.match:not(.sel)::after { content: ""; position: absolute; left: 14%; right: 14%; bottom: -9px; height: 6px; border-radius: 3px; background: var(--gold); border: 1.5px solid var(--ink); }
+.rank-picker { justify-self: center; display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; align-items: center; background: var(--panel); border: 2.5px solid var(--ink); border-radius: 12px; box-shadow: 3px 4px 0 var(--ink); padding: 11px 13px 10px; animation: slideUp .16s ease; }
+.rp-label { color: var(--soft); font-size: 13px; font-weight: 700; margin-right: 4px; }
+.rank-btn { position: relative; min-width: 40px; height: 40px; padding: 0 8px; border-radius: 9px; cursor: pointer; background: var(--panel3); border: 2.5px solid var(--ink); box-shadow: 0 3px 0 var(--ink); color: var(--text); font: 900 20px/1 var(--serif); touch-action: manipulation; }
+.rank-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.rank-btn.on { background: var(--gold); color: var(--on-gold); }
+.rank-btn .have { position: absolute; top: -10px; right: -9px; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 10px; border: 2px solid var(--ink); font: 850 11.5px/1 system-ui, sans-serif; background: var(--green); color: var(--on-good); display: grid; place-items: center; }
 
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 720px) {
-  :root { --cw-hand: 40px; }
-  .rank-btn { min-width: 30px; height: 32px; padding: 0 5px; font-size: 13px; border-radius: 8px; }
+  :root { --cw-hand: 50px; }
+  .rank-picker { gap: 6px; padding: 9px 8px 8px; }
+  .rank-btn { min-width: 34px; height: 36px; padding: 0 5px; font-size: 17px; }
   .rp-label { display: none; }
-  .rank-card { width: 36px; height: 50px; font-size: 22px; }
-  .rank-name { font-size: 19px; }
-  .pile { width: 38px; height: 52px; }
-  .pile .card { --cw: 32px; }
-  .reveal-cards { --cw-reveal: 36px; gap: 4px; }
-  .round-rank { gap: 10px; }
+  .rank-card { width: 44px; height: 62px; font-size: 32px; }
+  .rank-name { font-size: 25px; }
+  .pile { width: 46px; height: 64px; }
+  .pile .card { --cw: 40px; }
+  .pile-cards { width: 46px; height: 64px; }
+  .reveal-cards { --cw-reveal: 48px; gap: 6px; }
+  .round-rank { gap: 12px; }
 }
+@media (max-height: 460px) and (min-width: 600px) { :root { --cw-hand: 46px; } .hand { padding-top: 14px; } .rank-card { width: 40px; height: 56px; font-size: 28px; } .pile .card { --cw: 38px; } .pile, .pile-cards { width: 44px; height: 58px; } }
 
 /* passed this round: can only call bluff now */
 .seat.passed .pod { opacity: .72; }
-.seat.passed .tag.fold { background: var(--bad-soft); }
 
-@media (max-width: 720px) { .pod .st { white-space: nowrap; font-size: 11.5px; } }
+@media (max-width: 720px) { .pod .st { white-space: nowrap; } }

@@ -1,15 +1,15 @@
-// A 3D twin for things that are already on the page. The page stays in charge:
-// it says what is where (and is what you see if 3D is off); this reads it and
-// keeps a real chip, die, pile or token on the same spot.
+// A 3D twin for things that are already on the page: the table under it, chips, dice and cups, a
+// pile of cards, the dealer button, tokens. The page stays in charge: it says what is where (and is
+// what you see if 3D is off); this reads it and keeps a real one on the same spot.
+// Whatever has to be read (cards, names, amounts, buttons) stays on the page, flat and sharp.
 //
 // opts.table: 'oval' | 'rect' | 'moon'   build the table under `.table`
-// opts.dice, chips, pile, puck, tokens:  selectors for what to mirror
-// opts.cards: { selector: how it lies }: 'flat' where the page has it, 'seat' in front of whoever holds it
-// opts.seats: a selector for the people round the table; each gets a chair
+// opts.dice, pile, puck, tokens:  selectors for what to mirror
+// opts.chips: { selector: where its chips are stacked: 'above', 'left', 'right' or 'inner' of the label it's in }
 // opts.track, laps:   tokens walk square by square: `${track}${i}`, i < laps
-import { T, Stage, ease, swing, drop, paint } from './stage.js';
+import { T, Stage, ease, swing, drop, tint } from './stage.js';
 import { Kit, faceUp } from './kit.js';
-import { storage } from '../util.js';
+import { MOODS } from './sky.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const SINK = 0.24; // a die is drawn this much lower, so what you see of it sits centred on its spot
@@ -25,24 +25,22 @@ function change(n, unit) {
   return out;
 }
 
+/** The page a card table stands on: rays out from under it, in the palette's colours. */
+export function lounge() {
+  const c = (n) => `#${tint(n).getHexString()}`;
+  return { ...MOODS.lounge, rays: 1, paper: [c('--sky1'), c('--sky2')], print: c('--sky3'), amount: 0.6 };
+}
+
 export class View extends Stage {
   constructor(host, opts) {
-    super(host, opts.table ? { bleed: true, breeze: true, mood: 'lounge', ...opts } : opts);
+    super(host, opts.table ? { bleed: true, mood: lounge(), ...opts } : opts);
     this.kit = new Kit();
-    this.chairs = new Map();
     this.twins = new Map();
-    if (!opts.table) {
+    if (!opts.table && !opts.bare) {
       // no table of our own: only shadows, falling on whatever is behind the canvas
-      this.floor = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: opts.shade ?? 0.3 }));
+      this.floor = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: opts.shade ?? 0.45 }));
       this.floor.receiveShadow = true;
       this.scene.add(this.floor);
-    } else {
-      this.pool = new T.SpotLight('#fff0dc', 1.5, 0, 0.46, 1, 0); // the lamp over the table
-      this.pool.position.set(0, 120, 1100);
-      const near = new T.DirectionalLight('#ffe9d6', 1.15); // from your side, so what faces you isn't in the dark
-      near.position.set(-0.35, -1, 0.7);
-      this.scene.add(this.pool, this.pool.target, near);
-      this.air('mote', { box: [-520, -330, 20, 520, 420, 420], n: 110 }, { size: 1.5, scatter: 34, color: '#ffdfae', power: 1.5, alpha: 0.5 });
     }
   }
 
@@ -56,9 +54,16 @@ export class View extends Stage {
     this.floor?.scale.set(this.w, this.h, 1);
     if (this.opts.table) this.lay();
     const seen = new Set();
-    if (this.opts.cards) this._cards(seen);
     if (this.opts.dice && this.opts.table) for (const el of this.host.querySelectorAll('.cup')) this._cup(el, seen);
-    for (const kind of ['puck', 'pile', 'chips', 'dice', 'tokens']) {
+    for (const [sel, where] of Object.entries(this.opts.chips || {})) for (const el of this.host.querySelectorAll(sel)) {
+      if (!el.offsetParent) continue;
+      const id = el.dataset.fx || el;
+      seen.add(id);
+      let twin = this.twins.get(id);
+      if (!twin) { twin = new Chips(this); this.twins.set(id, twin); }
+      twin.set(el, this._beside(el.parentElement, where));
+    }
+    for (const kind of ['puck', 'pile', 'dice', 'tokens']) {
       if (!this.opts[kind]) continue;
       for (const el of this.host.querySelectorAll(this.opts[kind])) {
         if (!el.offsetParent) continue;
@@ -81,73 +86,55 @@ export class View extends Stage {
     this.draw();
   }
 
+  /** Where the chips for a label go: next to it, never under it. */
+  _beside(label, where) {
+    const b = this.measure(label);
+    const r = Math.max(10, Math.min(17, (this.size?.w || this.w) * 0.019));
+    if (where === 'above') return { x: b.x, y: b.y + b.h / 2 + r * 0.72, w: r * 2, centre: true };
+    const left = where === 'left' || (where === 'inner' && b.x > this.size.x + 20); // on the side nearer the middle of the table
+    return { x: b.x + (left ? -1 : 1) * (b.w / 2 + r * 1.3), y: b.y - r * 0.2, w: r * 2, way: left ? -1 : 1 };
+  }
+
   lay() {
     const el = this.host.querySelector('.table');
     const b = this.measure(el);
     const portrait = el.classList.contains('portrait');
     const key = `${Math.round(b.w)}x${Math.round(b.h)}${portrait}`;
-    if (el.lean) { this.setLens(el.lean.tilt, el.lean.distance); this.resize(); }
     if (key !== this.tableKey) {
       this.tableKey = key;
-      this.shadowy = true;
-      if (this.hall) this.drop(this.hall);
-      this.hall = this.kit.room(b.w, b.h);
-      this.hall.position.set(b.x, b.y, 0);
-      this.scene.add(this.hall);
       if (this.table) this.drop(this.table);
       this.table = this.kit.table(this.opts.table, b.w, b.h, portrait);
       this.scene.add(this.table);
     }
     this.table.position.set(b.x, b.y, 0);
     this.size = b;
-    this._sit(b);
   }
 
-  /** A chair for everybody but you: you're in yours. */
-  _sit(b) {
-    const seen = new Set();
-    for (const el of this.opts.seats ? this.host.querySelectorAll(this.opts.seats) : []) {
-      if (!el.offsetParent || el.classList.contains('me')) continue;
-      const p = this.measure(el);
-      const [x, y] = [p.x - b.x, p.y - b.y];
-      const l = Math.hypot(x, y) || 1;
-      const k = Math.min(1, b.w / 640) * 1.08;
-      const [u, v] = [x / l, y / l];
-      seen.add(el);
-      let c = this.chairs.get(el);
-      if (!c) { c = this.kit.chair(); this.scene.add(c); this.chairs.set(el, c); this.shadowy = true; }
-      const out = 74 * k;
-      c.position.set(b.x + x + u * out, b.y + y + v * out, 0);
-      c.scale.set(k, k, 1);
-      c.rotation.z = Math.atan2(-y * 1.7, -x) - Math.PI / 2;
-    }
-    if (this.opts.sides) for (const [u, v] of [[0, 1], [1, 0], [-1, 0]]) { // four of you, one a side
-      const id = `${u}${v}`;
-      seen.add(id);
-      let c = this.chairs.get(id);
-      if (!c) { c = this.kit.chair(); this.scene.add(c); this.chairs.set(id, c); }
-      const k = Math.min(1.15, b.w / 620);
-      c.position.set(b.x + u * (b.w / 2 + 92 * k), b.y + v * (b.h / 2 + 96 * k), 0);
-      c.scale.set(k * 1.1, k * 1.1, 1);
-      c.rotation.z = Math.atan2(-v, -u) - Math.PI / 2;
-    }
-    for (const [el, c] of this.chairs) if (!seen.has(el)) { c.removeFromParent(); this.chairs.delete(el); this.shadowy = true; }
-  }
-
-  /** Where somebody's dice are thrown: on the cloth in front of them. */
+  /** Where somebody's dice are thrown: on the cloth in front of them, as near as they can be without anything of theirs lying on top. */
   _spread(cup) {
     const seat = cup.closest('.seat');
-    const p = this.measure(seat);
-    const b = this.size;
-    const [x, y] = [p.x - b.x, p.y - b.y];
     const me = seat.classList.contains('me');
-    const l = Math.hypot(x, y) || 1;
+    const b = this.size;
     const tall = b.h > b.w; // a phone held upright
-    const size = Math.max(tall && !me ? 13 : 17, Math.min(me ? 40 : 27, b.w * (me ? (tall ? 0.105 : 0.05) : tall ? 0.045 : 0.034)));
-    const beside = !me && Math.abs(x) > Math.abs(y) * 1.6; // at an end of the table
-    const pull = beside ? 0.62 : 0.7;
-    const way = beside && x < 0 ? -1 : 1; // the cup is put down behind the dice, never in front of them
-    return { x: b.x + x * pull, y: b.y + y * pull, u: [(-y / l) * way, (x / l) * way], out: [x / l, y / l], size, me };
+    const n = cup.querySelectorAll('.die').length;
+    const size = Math.max(tall && !me ? 15 : 19, Math.min(me ? 46 : 29, b.w * (me ? (tall ? 0.115 : 0.056) : tall ? 0.056 : 0.037)));
+    const step = size * 1.36;
+    const p = this.measure(seat.querySelector('.pod'));
+    const across = Math.min(n, me ? 6 : !tall && Math.abs(p.x - b.x) < b.w * 0.12 ? 5 : 3); // in rows, a little untidy; in one row at the top, where the bid is close below
+    const rows = Math.ceil(n / across);
+    const [w, h] = [across * step, rows * step + size * 0.3];
+    const gap = 9;
+    const tag = seat.querySelector('.tag');
+    const low = tag && !me ? 24 : 0; // what they've just said hangs under their name
+    const [dx, dy] = [b.x - p.x, b.y - p.y];
+    let at = null;
+    for (let t = 0.12; t < 0.9 && !at; t += 0.02) { // from their seat towards the middle, until it's clear of their name
+      const [x, y] = [p.x + dx * t, p.y + dy * t];
+      const clear = Math.abs(x - p.x) > (p.w + w) / 2 + gap || y - h / 2 > p.y + p.h / 2 + gap || y + h / 2 < p.y - p.h / 2 - low - gap;
+      if (clear) at = [x, y];
+    }
+    const [x, y] = at || [p.x + dx * 0.5, p.y + dy * 0.5];
+    return { x, y, size, step, across, rows, me };
   }
 
   _inCup(el, cup) {
@@ -155,78 +142,53 @@ export class View extends Stage {
     const dice = [...cup.querySelectorAll('.die')];
     const i = dice.indexOf(el);
     const n = dice.length;
-    const across = Math.min(n, s.me ? 5 : 3); // in rows, a little untidy
-    const row = Math.floor(i / across);
-    const col = (i % across) - (Math.min(across, n - row * across) - 1) / 2;
-    const step = s.size * 1.42;
-    const jog = (hashed(i, n) - 0.5) * s.size * 0.24;
-    const [ux, uy] = [1, 0];
-    return { x: s.x + col * step * ux + (s.me ? 0 : 0), y: s.y - row * step + jog + (s.me ? 6 : step * 0.4) + col * step * uy, w: s.size, h: s.size };
+    const row = Math.floor(i / s.across);
+    const col = (i % s.across) - (Math.min(s.across, n - row * s.across) - 1) / 2;
+    const jog = (hashed(i, n) - 0.5) * s.size * 0.2;
+    return { x: s.x + col * s.step, y: s.y + ((s.rows - 1) / 2 - row) * s.step + jog, w: s.size, h: s.size };
   }
 
-  /** The cup itself: over the dice while they're secret, set down beside them once they've been shown. */
+  /** The cup: over the dice while they're secret. When they're shown it flies off, so it's never in the way. */
   _cup(el, seen) {
     const dice = el.querySelectorAll('.die');
     if (!dice.length || !el.offsetParent) return;
-    const id = el;
-    seen.add(id);
     const s = this._spread(el);
     const hidden = !s.me && [...dice].every((d) => d.classList.contains('blank'));
-    let c = this.twins.get(id);
+    const rolling = [...dice].some((d) => d.classList.contains('roll'));
+    let c = this.twins.get(el);
+    const roll = rolling && c?.rolled !== dice[0];
+    if (!hidden && !c && !roll) return;
+    seen.add(el);
     if (!c) {
       const node = this.kit.cup();
       this.scene.add(node);
-      c = { node, leave: () => { node.removeFromParent(); this.draw(); } };
-      this.twins.set(id, c);
+      c = { node, leave: () => { this.moves.delete(c.go); node.removeFromParent(); this.draw(); } };
+      this.twins.set(el, c);
     }
-    const w = s.size * (s.me ? 2.1 : 3.3);
-    const to = hidden ? [s.x, s.y, 0.4, 0] : s.me ? (this.size.h > this.size.w ? [s.x + s.size * 2.9, s.y + s.size * 2.4, 0.4, 0] : [s.x + s.size * 5.2, s.y - 8, 0.4, 0]) : [s.x + s.u[0] * w * 1.05 - s.out[0] * 6, s.y + s.u[1] * w * 1.05 + (Math.abs(s.u[0]) > 0.5 ? 0 : w * 0.2), 0.4, 0];
-    const rolling = [...dice].some((d) => d.classList.contains('roll')) || el.classList.contains('rolling') || !!el.closest('.rolling');
-    const key = `${to.map(Math.round)}|${Math.round(w)}|${dice.length > 0}`;
-    const roll = rolling && c.rolled !== dice[0];
+    const w = Math.max(s.size * 2.5, Math.min(s.size * 3.3, s.across * s.step));
+    const at = [s.x, s.y - w * 0.12];
+    const key = `${at.map(Math.round)}|${Math.round(w)}|${hidden}`;
     if (key === c.key && !roll) return;
-    const from = c.key ? c.node.position.clone() : null;
     c.key = key;
     c.node.scale.setScalar(w);
     this.moves.delete(c.go);
-    if (roll) { // shaken, then slammed down
+    const off = (t) => { const k = t * t; c.node.visible = t < 1; c.node.position.set(at[0], at[1] + k * this.h * 0.5, k * w * 3); c.node.rotation.set(k * 1.1, k * 0.5, 0); c.node.scale.setScalar(w * (1 - k * 0.5)); };
+    if (roll) { // shaken, slammed down, and for your own, lifted straight off again
       c.rolled = dice[0];
-      c.go = this.move(760, (t) => {
-        const up = Math.sin(Math.PI * Math.min(1, t * 1.18)) ** 0.7;
+      c.node.visible = true;
+      c.go = this.move(s.me ? 1000 : 720, (t0) => {
+        const t = s.me ? Math.min(1, t0 / 0.72) : t0;
         const j = t < 0.72 ? 1 : 0;
-        c.node.position.set(to[0] + j * Math.sin(t * 58) * w * 0.12, to[1] + j * Math.cos(t * 47) * w * 0.09, to[2] + (t < 0.85 ? up : 0) * w * 0.9);
+        const up = Math.sin(Math.PI * Math.min(1, t * 1.18)) ** 0.7;
+        c.node.scale.setScalar(w);
+        c.node.position.set(at[0] + j * Math.sin(t * 58) * w * 0.12, at[1] + j * Math.cos(t * 47) * w * 0.09, 0.4 + (t < 0.85 ? up : 0) * w * 0.9);
         c.node.rotation.set(j * Math.sin(t * 52) * 0.2, j * Math.cos(t * 61) * 0.24, t * 2);
+        if (s.me && t0 > 0.72) off((t0 - 0.72) / 0.28);
       });
       return;
     }
-    if (!from) { c.node.position.set(...to.slice(0, 3)); return; }
-    c.go = this.move(620, (t) => { // lifted off and put down beside them
-      const k = swing(t);
-      c.node.position.set(from.x + (to[0] - from.x) * k, from.y + (to[1] - from.y) * k, to[2] + Math.sin(Math.PI * t) * w * 1.25);
-      c.node.rotation.set(Math.sin(Math.PI * t) * 0.5, 0, c.node.rotation.z);
-    });
-  }
-
-  /** Every card on the page that should be a real one. */
-  _cards(seen) {
-    const four = !!storage.get('felt.fourColor', false);
-    const nth = new Map();
-    for (const [sel, how] of Object.entries(this.opts.cards)) for (const el of this.host.querySelectorAll(sel)) {
-      if (!el.offsetParent) continue;
-      if (!el.classList.contains('is3d')) el.classList.add('is3d');
-      if (el.classList.contains('back') && el.closest('.seat.folded')) continue; // thrown in
-      const home = el.closest('.seat, .board, [data-cards]') || el.parentElement;
-      home.fxId ||= `h${++uid}`;
-      const i = nth.get(home) || 0;
-      nth.set(home, i + 1);
-      const id = `card:${home.fxId}:${i}`;
-      seen.add(id);
-      let twin = this.twins.get(id);
-      const code = codeOf(el);
-      if (twin && twin.code && twin.code !== code) { twin.leave(); this.twins.delete(id); twin = null; } // a different card altogether
-      if (!twin) { twin = new Card(this, how, i, this.twins.size); this.twins.set(id, twin); }
-      twin.put(el, code, four, i, home);
-    }
+    if (hidden) { c.node.visible = true; c.node.rotation.set(0, 0, 0); c.node.position.set(at[0], at[1], 0.4); return; }
+    if (c.node.visible) c.go = this.move(460, off);
   }
 
   /** How high the table is at a spot: chips pushed out to the edge lie on the wood. */
@@ -240,101 +202,9 @@ export class View extends Stage {
   spot(id) { return this.twins.get(id)?.home || null; }
 }
 
-let uid = 0;
-const SUIT = /(?:^| )([shdc])(?= |$)/;
-/** What card an element shows: 'Ah', or '' if it's face down. */
-const codeOf = (el) => { if (el.classList.contains('back')) return ''; const s = el.className.match(SUIT)?.[1]; const r = el.querySelector('.rk')?.textContent.trim().replace(/[^0-9AKQJ]/g, ''); return s && r ? (r === '10' ? 'T' : r) + s : ''; };
+const hashed = (i, s) => { let h = i * 7 + 3; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 997; return h / 997; };
 
 // ------------------------------------------------------------------- twins
-/** A real card. It's dealt from across the table, turns over when it's shown, and rises when it wins. */
-class Card {
-  constructor(view, how, i, n) {
-    this.v = view;
-    this.how = how;
-    this.node = new T.Group();
-    view.scene.add(this.node);
-    this.delay = Math.min(6, n % 7) * 45;
-  }
-
-  put(el, code, four, i, home) {
-    const { v } = this;
-    const cls = el.classList;
-    const [hl, dim] = [cls.contains('hl') || cls.contains('win'), cls.contains('dim') || !!el.closest('.lose, .bust, .surrender')];
-    const w = this._where(el, i, home, code, hl);
-    const key = [code, four, dim, hl, Math.round(w.x), Math.round(w.y), Math.round(w.z), w.turn.toFixed(2), w.tip.toFixed(2), Math.round(w.w)].join('|');
-    if (key === this.key) return;
-    this.key = key;
-    const fresh = !this.mesh;
-    if (!this.mesh || Math.abs(this.w - w.w) > 0.6) {
-      const old = this.mesh;
-      this.mesh = v.kit.card(w.w, code, four);
-      this.w = w.w;
-      this.halo = new T.Mesh(v.kit.once('halo-geo', () => new T.PlaneGeometry(1, 1)), v.kit.once('halo', () => new T.MeshBasicMaterial({ color: v.kit.c.gold.clone().multiplyScalar(2.2), transparent: true, opacity: 0.55, map: glow(), depthWrite: false })));
-      this.halo.scale.set(w.w * 1.62, w.w * 2.02, 1);
-      this.halo.position.z = -1.2;
-      if (old) this.node.clear();
-      this.node.add(this.mesh, this.halo);
-    }
-    this.mesh.material = v.kit.cardSkin(code, four, dim);
-    this.halo.visible = hl;
-    const flip = !fresh && !this.code && code;
-    const faceDown = !code;
-    this.code = code;
-    const to = { x: w.x, y: w.y, z: w.z, turn: w.turn, tip: w.tip };
-    const from = this.at || to;
-    this.at = to;
-    v.moves.delete(this.go);
-    const set = (x, y, z, turn, tip, roll) => { this.node.position.set(x, y, z); this.node.rotation.set(tip, 0, turn, 'ZXY'); this.mesh.rotation.y = roll; };
-    if (fresh) { // from the dealer's side, spinning
-      const b = v.size;
-      const [sx, sy] = [b.x + (Math.random() - 0.5) * 30, b.y + b.h * 0.46];
-      this.go = v.move(560, (t) => { const e = ease(t); set(sx + (to.x - sx) * e, sy + (to.y - sy) * e, to.z + 26 * Math.sin(Math.PI * e) + 4 * (1 - e), to.turn + 4.6 * (1 - e), to.tip * e, faceDown ? Math.PI : Math.PI * (1 - swing(Math.max(0, Math.min(1, t * 2.1 - 1.1))))); this.node.visible = t > 0; }, { delay: this.delay });
-      return;
-    }
-    this.node.visible = true; // it may have been called back before it was even dealt
-    const ms = flip ? 520 : 380;
-    this.go = v.move(ms, (t) => { const k = swing(t); set(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k, from.z + (to.z - from.z) * k + (flip ? Math.sin(Math.PI * t) * this.w * 0.62 : 0), from.turn + (to.turn - from.turn) * k, from.tip + (to.tip - from.tip) * k, faceDown ? Math.PI : flip ? Math.PI * (1 - k) : 0); }, { delay: flip ? i * 90 : 0 });
-  }
-
-  /** Where it belongs, how it's turned, how far it's tipped up towards you, and its width. */
-  _where(el, i, home, code, hl) {
-    const { v } = this;
-    const b = v.size;
-    if (this.how === 'seat') {
-      const p = v.measure(home);
-      const n = el.parentElement.children.length;
-      const side = i - (n - 1) / 2;
-      if (home.classList.contains('me')) { // held up in front of you
-        const w = Math.min(el.offsetWidth * 1.32, b.h * 0.25);
-        return { x: p.x + side * w * 0.88, y: p.y + w * 0.86, z: w * 0.66 + (hl ? 10 : 0), turn: -side * 0.1, tip: v.tilt * 0.94, w };
-      }
-      const [x, y] = [p.x - b.x, p.y - b.y];
-      const show = !!code;
-      const w = Math.max(22, Math.min(46, b.w * 0.052)) * (show ? 1.22 : 1);
-      const l = Math.hypot(x, y * 1.4) || 1;
-      const pull = (show ? 0.64 : 0.7) - (y > 0 ? 0.03 : 0);
-      const face = show ? 0 : Math.atan2(-y * 1.35, -x) - Math.PI / 2;
-      const [c, s] = [Math.cos(face), Math.sin(face)];
-      const off = side * w * (show ? 0.92 : 0.5);
-      return { x: b.x + x * pull + c * off - (x / l) * 6, y: b.y + y * pull + s * off, z: 1.4 + i * 0.7 + (hl ? 9 : 0), turn: face - side * (show ? 0.05 : 0.22), tip: 0, w };
-    }
-    const p = v.measure(el);
-    const m = getComputedStyle(el).rotate; // a stylesheet can set one at an angle
-    return { x: p.x, y: p.y, z: 1.2 + i * 0.55 + (hl ? 12 : 0), turn: m && m !== 'none' ? (-parseFloat(m) * Math.PI) / 180 : (hashed(i, home.fxId) - 0.5) * 0.045, tip: 0, w: p.w };
-  }
-
-  leave() {
-    const { v } = this;
-    v.moves.delete(this.go);
-    const [x, y, z] = this.node.position.toArray();
-    const b = v.size;
-    v.move(320, (t) => { const k = t * t; this.node.position.set(x + (b.x - x) * k, y + (b.y + b.h * 0.44 - y) * k, z + 5); this.node.rotation.z += 0.05; this.node.scale.setScalar(1 - 0.35 * k); }, { done: () => { this.node.removeFromParent(); v.draw(); } });
-  }
-}
-const hashed = (i, s) => { let h = i * 7 + 3; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 997; return h / 997; };
-let glowMap = null;
-const glow = () => (glowMap ||= paint(64, 90, (x, W, H) => { const g = x.createRadialGradient(W / 2, H / 2, 6, W / 2, H / 2, W * 0.62); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H); }));
-
 class Twin {
   constructor(view) {
     this.v = view;
@@ -361,7 +231,7 @@ class Twin {
 class Puck extends Twin {
   constructor(view, el) {
     super(view);
-    this.disc = view.kit.disc(el.textContent.trim() || 'D', getComputedStyle(el).getPropertyValue('--card').trim(), '#2a2422');
+    this.disc = view.kit.disc(el.textContent.trim() || 'D', getComputedStyle(el).getPropertyValue('--card').trim(), '#17121a');
     this.node.add(this.disc);
   }
 
@@ -442,7 +312,7 @@ class Chips extends Twin {
     const fresh = !this.home;
     this.goto(box);
     const r = box.w / 2;
-    const base = Math.max(...[-1, 0, 1].map((k) => this.v.height(box.x + k * r, box.y)));
+    const base = 0;
     for (const m of this.list) m.position.z += base - this.base;
     this.base = base;
     if (key === this.key) return;
@@ -456,13 +326,13 @@ class Chips extends Twin {
     const pot = this.v.spot('pot');
     const len = Math.hypot(this.home.x, this.home.y) || 1;
     const from = won && pot ? { x: pot.x - this.home.x, y: pot.y - this.home.y } : el.dataset.fx === 'pot' ? { x: 0, y: 0 } : { x: (this.home.x / len) * 46, y: (this.home.y / len) * 46 };
-    let row = 0;
-    let high = 0;
-    let last = coins[0];
+    const cols = Math.min(3, Math.ceil(coins.length / 5)); // no more than five high
+    const per = Math.ceil(coins.length / cols);
+    let row = box.centre ? -(cols - 1) / 2 - 1 : -1;
+    let high = per;
     this.list.forEach((m, i) => {
-      if (high >= 7 || (coins[i] !== last && high >= 3)) { row++; high = 0; }
-      last = coins[i];
-      const x = -row * (r * 2 + 1.5) + rnd(-0.7, 0.7);
+      if (high >= per) { row++; high = 0; }
+      const x = row * (r * 2 + 3) * (box.way || 1) + rnd(-0.7, 0.7);
       const y = rnd(-0.7, 0.7) - r * 0.1;
       const z = base + t * (high + 0.5);
       high++;
@@ -594,4 +464,4 @@ class Die extends Twin {
   ground(box) { return Math.max(...[-0.5, 0, 0.5].map((k) => this.v.height(box.x + k * box.w, box.y - box.w * SINK))); }
 }
 
-const KINDS = { puck: Puck, tokens: Token, chips: Chips, pile: Pile, dice: Die };
+const KINDS = { puck: Puck, tokens: Token, pile: Pile, dice: Die };

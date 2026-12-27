@@ -1,10 +1,8 @@
 // House of Karts in 3D: draws whatever the Race says, sixty times a second.
-// It decides nothing. If it can't keep up it lowers its own resolution, then
-// turns shadows off, until it can.
+// It decides nothing. It's drawn like a comic (craft.js): flat colour, dots for shade and ink
+// round everything. If it can't keep up it lowers its own resolution, then turns shadows off.
 import { T, paint } from './stage.js';
-import { level } from '../look.js';
-import { clock, forgetNoise } from './craft.js';
-import { Post } from './post.js';
+import { INK, clock, drawInk, forgetNoise, outliner } from './craft.js';
 import { angle, clamp } from '../karts/world.js';
 import { paintOf } from '../karts/kart.js';
 import { Scenery, THEMES } from './karts_set.js';
@@ -27,29 +25,23 @@ export class View {
     host.prepend(this.canvas);
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.small = matchMedia('(pointer: coarse)').matches;
-    this.level = level();
-    this.gl = new T.WebGLRenderer({ canvas: this.canvas, antialias: this.level < 2, powerPreference: 'high-performance' });
+    this.gl = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    this.gl.autoClear = false;
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (!this.dead) lost?.(); });
     this.gl.shadowMap.enabled = true;
-    this.gl.shadowMap.type = T.PCFSoftShadowMap;
+    this.gl.shadowMap.type = T.PCFShadowMap;
     this.sharp = Math.min(devicePixelRatio || 1, this.small ? 1.4 : 1.6, Math.sqrt(3.2e6 / Math.max(1, innerWidth * innerHeight)));
-    if (this.level > 1 && Post.can(this.gl)) {
-      this.post = new Post(this.gl, { shade: this.level > 2 && !this.small });
-      Object.assign(this.post.look, { reach: 1.1, dark: 1.2, shade: 0.75, glow: 0.075, vignette: 0.42, tiltShift: 0, exposure: 1.06, contrast: 1.06, saturation: 1.1 });
-    } else { this.gl.toneMapping = T.NeutralToneMapping; this.gl.toneMappingExposure = 1.05; }
     this.gl.setPixelRatio(this.sharp);
     this.scene = new T.Scene();
-    this.scene.environment = this.reflections();
-    this.hemi = new T.HemisphereLight(0xffffff, 0x444444, 1.5);
-    this.sun = new T.DirectionalLight(0xffffff, 2.4);
+    this.pen = outliner();
+    this.sun = new T.DirectionalLight(0xffffff, 1);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.setScalar(this.small ? 1024 : 2048);
-    this.sun.shadow.radius = 3;
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.05;
     const s = this.sun.shadow.camera;
     s.left = s.bottom = -58; s.right = s.top = 58; s.near = 1; s.far = 240;
-    this.scene.add(this.hemi, this.sun, this.sun.target);
+    this.scene.add(this.sun, this.sun.target);
     this.cam = new T.PerspectiveCamera(62, 1, 0.3, 900);
     this.look = { h: 0, x: 0, y: 0, z: 0, at: new T.Vector3(), fov: 62, shake: 0, set: false };
     this.karts = new Map();
@@ -62,29 +54,12 @@ export class View {
     this.resize();
   }
 
-  reflections() {
-    const room = new T.Scene();
-    room.background = new T.Color(0x231a18);
-    const geo = new T.PlaneGeometry(1, 1);
-    for (const [x, y, z, w, h, k] of [[0, 5, 0, 5, 5, 4], [-5, 2, 2, 3, 2, 2.2], [5, 2.5, -1, 2, 4, 1.8], [0, 1.5, -5, 6, 1, 1.2], [0, 1, 5, 4, 1, 1]]) {
-      const p = new T.Mesh(geo, new T.MeshBasicMaterial({ color: new T.Color(k, k * 0.93, k * 0.82), side: T.DoubleSide }));
-      p.position.set(x, y, z); p.scale.set(w, h, 1); p.lookAt(0, 0, 0);
-      room.add(p);
-    }
-    const gen = new T.PMREMGenerator(this.gl);
-    const map = gen.fromScene(room, 0.03).texture;
-    gen.dispose();
-    room.traverse((o) => { o.material?.dispose(); });
-    geo.dispose();
-    return map;
-  }
-
   makeThings() {
     const S = this.scene;
     this.dyn = new T.Group();
     S.add(this.dyn);
     // cards to pick up
-    this.cardMesh = new T.InstancedMesh(cardGeometry(1.7, 2.4, 0.1), new T.MeshStandardMaterial({ map: cardBack(), roughness: 0.5, emissive: '#5a2a20', emissiveIntensity: 0.5 }), 40);
+    this.cardMesh = new T.InstancedMesh(cardGeometry(1.7, 2.4, 0.1), mat('#ffffff', { map: cardBack() }), 40);
     this.cardMesh.castShadow = true;
     this.cardMesh.frustumCulled = false;
     // one soft dot for halos
@@ -95,10 +70,10 @@ export class View {
     const pg = new T.BufferGeometry();
     for (const [name, n] of [['position', 3], ['tone', 3], ['look', 3]]) pg.setAttribute(name, new T.BufferAttribute(new Float32Array(PUFFS * n), n).setUsage(T.DynamicDrawUsage));
     this.puffMesh = new T.Points(pg, new T.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { tall: { value: 1 } },
+      transparent: true, depthWrite: false, uniforms: { tall: { value: 1 }, uInk: INK.uInk },
       // look: size, how solid, how soft (dust is all edge, sparks have none)
       vertexShader: 'attribute vec3 tone; attribute vec3 look; uniform float tall; varying vec3 vT; varying vec3 vL; void main() { vT = tone; vL = look; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_PointSize = look.x > 0.0 ? clamp(look.x * tall * projectionMatrix[1][1] / max(0.1, -p.z), 1.5, tall * 0.2) : 0.0; }',
-      fragmentShader: 'varying vec3 vT; varying vec3 vL; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = vL.y * (1.0 - smoothstep(mix(0.82, 0.0, vL.z), 1.0, d)); if (a < 0.01) discard; gl_FragColor = vec4(vT, a);\n#include <colorspace_fragment>\n }',
+      fragmentShader: 'varying vec3 vT; varying vec3 vL; uniform vec3 uInk; void main() { float r = clamp(vL.y * 1.5, 0.0, 1.0), d = length(gl_PointCoord - 0.5) * 2.0 / max(r, 0.01), w = fwidth(d); if (r < 0.08 || d > 1.0) discard; vec3 c = mix(vT, uInk, smoothstep(0.8 - w, 0.8 + w, d)); gl_FragColor = vec4(c, 1.0);\n#include <colorspace_fragment>\n }',
     }));
     this.puffMesh.frustumCulled = false;
     this.puffs = Array.from({ length: PUFFS }, () => ({ life: 0 }));
@@ -116,15 +91,15 @@ export class View {
     // weapons are the suits themselves
     this.geo = { S: suitGeometry('S', 0.22), C: suitGeometry('C', 0.3), H: suitGeometry('H', 0.2), D: suitGeometry('D', 0.2), chip: chipGeometry(), bubble: new T.SphereGeometry(1, 24, 16), ring: new T.TorusGeometry(1, 0.05, 8, 60).rotateX(Math.PI / 2), blob: new T.PlaneGeometry(3.6, 4.4).rotateX(-Math.PI / 2) };
     this.mats = {
-      S: mat('#2b2523', { roughness: 0.25, metalness: 0.4, envMapIntensity: 1.3, emissive: '#5a1420', emissiveIntensity: 0.6 }),
-      C: mat('#26302a', { roughness: 0.3, metalness: 0.3, envMapIntensity: 1.2, emissive: '#1d3a22', emissiveIntensity: 0.8 }),
-      H: mat('#c8475a', { roughness: 0.3, emissive: '#8a1c30', emissiveIntensity: 0.6 }),
-      D: mat('#ffc65c', { roughness: 0.25, metalness: 0.4, emissive: '#b06a10', emissiveIntensity: 0.6 }),
-      bubble: new T.MeshPhysicalMaterial({ color: '#e58a98', transparent: true, opacity: 0.13, roughness: 0.05, envMapIntensity: 1.6, depthWrite: false }),
+      S: mat('#5a4a86'),
+      C: mat('#3f8a4c'),
+      H: mat('#ff4d66'),
+      D: mat('#ffc83d'),
+      bubble: new T.MeshBasicMaterial({ color: '#ff9ab0', transparent: true, opacity: 0.28, depthWrite: false }),
       ring: new T.MeshBasicMaterial({ color: '#ff9aa8', transparent: true, depthWrite: false }),
       blob: new T.MeshBasicMaterial({ map: this.dot, color: '#000000', transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
     };
-    for (const [name, color, glow] of [['red', '#c94a5c', '#3a0f18'], ['gold', '#ffc65c', '#6a4210']]) this.mats[name] = chipMaterials().map((m) => { m.color.set(color); m.emissive.set(glow); return m; });
+    for (const [name, color] of [['red', '#ff5a68'], ['gold', '#ffc83d']]) this.mats[name] = chipMaterials().map((m) => { m.color.set(color); return m; });
     S.add(this.cardMesh, this.pool, this.puffMesh, this.skid);
   }
 
@@ -134,7 +109,6 @@ export class View {
     if (!w || !h) return;
     this.w = w; this.h = h;
     this.gl.setSize(w, h, false);
-    this.post?.setSize(w * this.sharp, h * this.sharp);
     this.cam.aspect = w / h;
     this.puffMesh.material.uniforms.tall.value = h * this.sharp * 0.5;
     // an upright phone sees less to the sides: open the lens up
@@ -151,11 +125,8 @@ export class View {
       this.scene.add(this.set.group);
       const c = THEMES[race.world.def.theme];
       this.theme = c;
-      this.scene.background = new T.Color(c.sky);
       this.scene.fog = new T.Fog(c.sky, c.fog[0], c.fog[1]);
-      this.hemi.color.set(c.hemi[0]); this.hemi.groundColor.set(c.hemi[1]); this.hemi.intensity = c.hemi[2];
-      this.sun.color.set(c.sun[0]); this.sun.intensity = c.sun[1];
-      if (this.post) Object.assign(this.post.look, c.film || { shadowTint: [0.97, 0.97, 1.05], lightTint: [1.03, 1, 0.95], glow: 0.075 });
+      [this.lit, this.shade] = c.light.map((x) => new T.Color(x));
     }
     if (this.race !== race) {
       for (const m of this.shots.values()) this.dyn.remove(m);
@@ -490,7 +461,7 @@ export class View {
     const lx = Math.round((f.x + Math.sin(L.h) * ahead) / 4) * 4;
     const lz = Math.round((f.z + Math.cos(L.h) * ahead) / 4) * 4;
     this.sun.target.position.set(lx, 0, lz);
-    this.sun.position.set(lx - 42, 78, lz + 30);
+    if (mode === 'garage') { const p = cam.position; this.sun.position.set(lx + (p.x - lx) * 6 - 20, 64, lz + (p.z - lz) * 6); } else this.sun.position.set(lx - 42, 78, lz + 30); // in the garage the lamp is on your side of the car
   }
 
   frame(dt, { mode, target, back }) {
@@ -503,8 +474,19 @@ export class View {
     this.set.tick(this.race.time, now);
     clock.value = now / 1000;
     this.set.sky.position.copy(this.cam.position);
-    if (this.post) this.post.render(this.scene, this.cam, now / 1000); else this.gl.render(this.scene, this.cam);
+    this.render();
     this.pace(dt);
+  }
+
+  render() {
+    INK.uLit.value.copy(this.lit);
+    INK.uShade.value.copy(this.shade);
+    INK.uVivid.value = 1.12;
+    INK.uPx.value = this.sharp;
+    INK.uOrigin.value.set(0, 0);
+    this.gl.clear();
+    this.gl.render(this.scene, this.cam);
+    drawInk(this.gl, this.scene, this.cam, this.pen, { nib: this.small ? 1.5 : 2.1, unit: (2 * Math.tan((this.cam.fov * Math.PI) / 360)) / this.h, fade: 170 });
   }
 
   /** Too slow for a while? Draw fewer pixels, then no shadows. */
@@ -515,7 +497,6 @@ export class View {
     if (this.slow < 1 / 40 || this.frames - (this.tuned || 0) < 90) return;
     this.tuned = this.frames;
     this.slow = 1 / 60;
-    if (this.post?.shade) { this.post.shade = false; return; }
     if (this.sharp > 0.8) { this.sharp = Math.max(0.75, this.sharp * 0.78); this.gl.setPixelRatio(this.sharp); this.resize(); } else if (this.sun.castShadow) this.sun.castShadow = false;
   }
 
@@ -528,9 +509,8 @@ export class View {
     forgetShared();
     for (const g of Object.values(this.geo)) g.dispose();
     for (const m of Object.values(this.mats).flat()) { m.map?.dispose(); m.dispose(); }
-    this.scene.environment?.dispose();
     this.dot.dispose();
-    this.post?.dispose();
+    this.pen.dispose();
     forgetNoise();
     this.gl.dispose();
     this.gl.forceContextLoss();

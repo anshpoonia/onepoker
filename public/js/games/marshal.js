@@ -11,10 +11,10 @@ import {
   missionProgress, missionText, nameOf as land, near, odds, pale, pathOf, reach, shapeOf,
 } from '../marshal/board.js';
 
-export const COLOURS = [['#b4514e', 'Crimson'], ['#4c7ca3', 'Harbour blue'], ['#6c9152', 'Moss'], ['#cc9c43', 'Ochre'], ['#86669f', 'Plum'], ['#cbbfae', 'Ivory']];
+export const COLOURS = [['#e24b4f', 'Crimson'], ['#3f8ade', 'Harbour blue'], ['#5caf4c', 'Moss'], ['#f0ac2e', 'Ochre'], ['#9a62d4', 'Plum'], ['#f1e3c8', 'Ivory']];
 const NEUTRAL = 'neutral';
 const GREY = '#77706a';
-const TINT = { na: '#b39a63', la: '#a96f58', eu: '#718ba5', af: '#a18563', as: '#7f9669', oc: '#8f799d' };
+const TINT = { na: '#e9b949', la: '#e07a4e', eu: '#6f9fd6', af: '#c99a5c', as: '#86bb5a', oc: '#b587cf' };
 const GOALS = ['World conquest', 'Secret missions', 'Capitals'];
 const SETUPS = ['Claim territories in turn', 'Deal them out', 'Deal and place for me'];
 const KIND = { foot: 'Foot', horse: 'Horse', cannon: 'Cannon', wild: 'Wild' };
@@ -98,7 +98,7 @@ export function mount(c) {
   const world = $('#ma-land');
   world.style.width = `${W}px`;
   world.style.height = `${H}px`;
-  D.lens = new Lens(map, world, { box: { w: W, h: H }, tilt: 32, most: 3, first: firstView, room: { top: 6, bottom: 6, left: 8, right: 8 }, change: applyView });
+  D.lens = new Lens(map, world, { box: { w: W, h: H }, most: 3, first: firstView, room: { top: 6, bottom: 6, left: 8, right: 8 }, change: applyView });
   map.addEventListener('contextmenu', onContext);
   c.dock.addEventListener('input', onSlide);
   c.dock.addEventListener('pointerdown', (e) => { if (e.target.type === 'range') D.sliding = true; });
@@ -179,7 +179,7 @@ function firstView(all, lens) {
   if (all.k >= 0.42) return all;
   const { w, h } = lens.size;
   const k = clamp((h - 16) / H, 0.42, 0.56);
-  const q = lens.under(w / 2, h / 2);
+  const q = { x: w / 2, y: h / 2 };
   return lens.settle({ k, x: q.x - (W * k) / 2, y: q.y - (H * k) / 2 });
 }
 /** The counters stay upright, whatever the map does. */
@@ -409,7 +409,7 @@ function syncFx() {
   const armies = {};
   if (m) for (const r of IDS) if (m.map[r][1]) armies[r] = [m.map[r][1] + (D.puts[r] || D.nputs[r] || 0), colour(m.map[r][0])];
   D.fx.sync({
-    view: D.lens.view, tilt: D.lens.tilt, distance: D.lens.distance, looks: D.looks || {}, armies, from: D.from, to: D.to,
+    view: D.lens.view, looks: D.looks || {}, armies, from: D.from, to: D.to,
     battle: D.battle && { n: D.battle.n, roll: D.battle.rolls.at(-1), colour: colour(D.battle.att), rounds: D.battle.rounds },
   });
 }
@@ -762,9 +762,9 @@ export function onClick(t) {
     case 'attack': case 'blitz': case 'deploy': case 'occupy': case 'fortify': case 'trade': case 'capital': case 'stop': case 'endturn': go(g); return true;
     case 'colour': { const c = Number(t.dataset.c); ctx.send({ t: 'colour', colour: st.room.colours?.[st.me] === c ? null : c }); return true; }
     case 'bots': ctx.send({ t: 'settings', settings: { robots: clamp(st.room.settings.robots + Number(t.dataset.d), 0, 6 - st.players.length) } }); return true;
-    case 'takeover': if (confirm(`Lead ${who(t.dataset.p)}'s army for the rest of the game?`)) ctx.send({ t: 'takeover', seat: t.dataset.p }); return true;
+    case 'takeover': ctx.ask(`Lead ${who(t.dataset.p)}'s army for the rest of the game?`).then((ok) => ok && ctx.send({ t: 'takeover', seat: t.dataset.p })); return true;
     case 'back': ctx.send({ t: 'back' }); return true;
-    case 'reset-scores': if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' }); return true;
+    case 'reset-scores': ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' })); return true;
     default: return false;
   }
 }

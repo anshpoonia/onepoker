@@ -59,7 +59,7 @@ export function open3D(host, name, opts = {}) {
     try {
       const mod = await import(`./three/${name}.js`);
       if (dead || mine !== turn) return;
-      view = new mod.View(host, { ...opts, lost: (why) => { if (!dead) (why === 'slow' ? start : stop)(); } }); // too slow: start again with less to draw
+      view = new mod.View(host, { ...opts, lost: () => { if (!dead) stop(); } });
       host.classList.add('fx');
       opts.ready?.();
       if (view.bleed) document.body.classList.add('bleeding');
@@ -72,7 +72,8 @@ export function open3D(host, name, opts = {}) {
 
   const unlisten = onLook(start);
   const size = new ResizeObserver(() => { view?.resize(); sync(); });
-  size.observe(host);
+  // the bars round it can push it about without changing its size, so they're watched too
+  for (const el of [host, ...document.querySelectorAll('.topbar, #dock, #drawer')]) size.observe(el);
   // Views that follow the page (opts.watch) are re-read whenever it changes or finishes moving.
   const changes = opts.watch ? new MutationObserver((list) => { if (!list.every(noise)) soon(); }) : null;
   changes?.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'data-n'] });

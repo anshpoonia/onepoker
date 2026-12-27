@@ -223,32 +223,16 @@ function height(x, y) {
   return { hills: 17, woods: 6, field: 1.6, bog: 2.4, village: 2, heart: 5, home: 0 }[c[1]] * lift * (0.3 + n) + bed;
 }
 
-const TONES = { field: '#c6a955', hills: '#8e8a72', woods: '#5f7646', bog: '#665f46', village: '#a89c6c', lake: '#8b8a6c', heart: '#6d5a49', home: '#8b9463', wild: '#647a49' };
-const tone = Object.fromEntries(Object.entries({ ...TONES, straw: '#d3bb72', green: '#87955a', rock: '#8f867b', scree: '#a0968a', snow: '#eef0f0', bank: '#9b8d69', lane: '#b7a07a', ash: '#4d423b', moss: '#5b6544' }).map(([k, v]) => [k, new T.Color(v)]));
-function paint(x, y, z, c) {
-  const [u, v] = [noise(x / 17, y / 17), noise(x / 17 + 40, y / 17)];
-  const [cell, e] = cellAt(x + (u - 0.5) * 13, y + (v - 0.5) * 13); // borders wander a little, as they do
-  const n = noise(x / 34 + 7, y / 34);
-  const kind = e < 0 ? 'wild' : cell[1];
-  let made = 'grass';
-  c.copy(tone[kind]);
-  if (kind === 'wild') {
-    c.lerp(tone.green, n * 0.6);
-    const w = wild(x * 0.7, y * 0.7 + 300);
-    if (w > 0.56) c.lerp(tone.straw, Math.min(0.55, (w - 0.56) * 4)); else if (w < 0.42) c.lerp(tone.woods, Math.min(0.8, (0.42 - w) * 6));
-    if (z > 46) c.lerp(tone.scree, Math.min(1, (z - 46) / 34));
-    if (z > 62) made = 'rock';
-    if (z > 128 + n * 40) { c.copy(tone.snow); made = 'snow'; }
-  } else if (kind === 'field') { if (e < 6) c.copy(tone.green); else { made = 'rows'; c.lerp(tone.straw, n); } }
-  else if (kind === 'hills') { if (z > 5 || n > 0.56) { made = 'rock'; c.lerp(tone.rock, 0.8); } }
-  else if (kind === 'bog') { c.lerp(tone.moss, n); made = n > 0.6 ? 'grass' : 'earth'; }
-  else if (kind === 'village') { if (n > 0.42 && e > 9) { c.copy(tone.lane); made = 'earth'; } }
-  else if (kind === 'lake') made = 'sand';
-  else if (kind === 'heart') { c.lerp(tone.ash, step(30, 8, Math.hypot(x - cell[2], y - cell[3] + 12)) * 0.9); made = 'earth'; }
-  const river = near(RIVER, x, y);
-  if (river < 14) { c.lerp(tone.bank, step(14, 8, river)); if (river < 10) made = 'sand'; }
-  return made;
+const COUNTRY = ['#79a850', '#9a8fae', '#f7faff']; // grass, rock and snow
+const BARE = COUNTRY.map((c) => new T.Color(c));
+function paint(x, y, z, c) { // the country round the board. The board itself is tiles, with hills and hummocks coming up through them
+  const [cell, e] = cellAt(x, y);
+  if (e > 0 && TILE[cell[1]]) { const [made, hex] = TILE[cell[1]].split(':'); c.set(hex); return made; }
+  c.copy(BARE[z > 120 + noise(x / 34 + 7, y / 34) * 40 ? 2 : z > 58 ? 1 : 0]);
+  return 'wild';
 }
+/** What each kind of land is printed as. */
+const TILE = { field: 'rows:#f3c04c', hills: 'rock:#b9a6cf', woods: 'grass:#5fa857', bog: 'grass:#93995a', village: 'sand:#f2b578', lake: 'water:#3fa3c4', heart: 'earth:#c98a70' };
 
 /** Spots round the edge of a hex that never get in the way of a piece, a cart or a building. */
 function rims(id, rnd, n, room, margin, gap = 1.5) {
@@ -294,7 +278,7 @@ const DETAIL = { // what isn't simply planted
     });
   },
   lake(h, id, cx, cy, rnd) {
-    for (const [x, y] of rims(id, rnd, 3, 8, 16)) { h.add(new T.CircleGeometry(3 + rnd() * 1.4, 12), 'leaf:#64853f', place(cx + x, -cy - y, -0.55, [0, 0, rnd() * 6])); h.ball(cx + x + 0.6, -cy - y, 0.1, 0.9, 'plain:#f3dfe4', [1, 1, 0.7]); }
+    for (const [x, y] of rims(id, rnd, 3, 8, 16)) { h.add(new T.CircleGeometry(3 + rnd() * 1.4, 12), 'leaf:#64853f', place(cx + x, -cy - y, 0.7, [0, 0, rnd() * 6])); h.ball(cx + x + 0.6, -cy - y, 1.2, 1.1, 'plain:#f3dfe4', [1, 1, 0.7]); }
   },
   heart(h, id, cx, cy) { colossus(h, cx, -cy + 15); },
 };
@@ -338,13 +322,14 @@ function station(h, cx, cy) {
 const DAY = ['alpine', 'golden', 'dusk'];
 export class View extends Stage {
   constructor(host, opts) {
-    super(host, { bleed: true, breeze: true, mood: 'alpine', ...opts });
+    super(host, { bleed: true, breeze: true, mood: 'alpine', lean: 0.6, ...opts });
     this.world = new T.Group();
     this.scene.add(this.world);
-    this.paintwork = craft({ envMapIntensity: 1, damp: 0.6 });
-    this.earth = craft({ envMapIntensity: 0.35, clouds: 0.32, damp: 0 });
-    this.scenery = craft({ envMapIntensity: 0.5, clouds: 0.28 });
-    this.wet = craft({ envMapIntensity: 1.25, clouds: 0.18, damp: 0 });
+    this.paintwork = craft({ nib: 0.7 });
+    this.paintwork.color.setScalar(1.2);
+    this.earth = craft({ outline: false, bands: COUNTRY });
+    this.scenery = craft();
+    this.wet = craft({ outline: false });
     this.shapes = new Map();
     this.standing = new Map();
     this.turning = [];
@@ -363,19 +348,22 @@ export class View extends Stage {
   }
 
   _country() {
-    const many = this.level > 2 ? 1 : this.level > 1 ? 0.7 : 0.4;
+    const many = 0.7;
     const [x0, x1, y0, y1] = [BOX.x, BOX.x + BOX.w, BOX.y, BOX.y + BOX.h];
-    this.world.add(land(cuts(x0 - 900, x1 + 900, x0 - 40, x1 + 40, 5.5, 40), cuts(y0 - 760, y1 + 520, y0 - 60, y1 + 30, 5.5, 36), height, paint, this.earth));
+    this.world.add(land(cuts(x0 - 1700, x1 + 2300, x0 - 40, x1 + 40, 5.5, 44), cuts(y0 - 900, y1 + 1300, y0 - 60, y1 + 30, 5.5, 40), height, paint, this.earth));
     const water = new Heap();
     const bits = new Heap();
+    const tiles = new Heap();
+    const hexagon = (r0, r1, z0, z1, x, y, c) => tiles.add(new T.CylinderGeometry(r1, r0, z1 - z0, 6).rotateX(PI / 2), c, place(x, -y, (z0 + z1) / 2, [0, 0, 0]));
     const smoke = [];
     const grow = { farfir: [], faroak: [], fir: [], oak: [], pine: [], bush: [], wheat: [], reeds: [], crag: [], rock: [] };
     const put = (kind, x, y, k, rnd) => grow[kind].push([x, y, k, rnd() * 6.3, 0.9 + rnd() * 0.25]);
-    const mist = [];
     for (const id of IDS) {
       const [cx, cy] = at(id);
       const kind = kindOf(id);
       const rnd = seeded(id);
+      hexagon(S * 1.03, S * 1.03, -5, -0.4, cx, cy, 'plain:#1b1220'); // ink between the tiles
+      hexagon(S * 0.97, S * 0.955, -4, 0.35, cx, cy, TILE[kind] || TILE.field);
       const each = (n, room, margin, fn, gap) => rims(id, rnd, Math.round(n), room, margin, gap).forEach(([x, y], i) => fn(cx + x, cy + y, i));
       DETAIL[kind]?.(bits, id, cx, cy, rnd, smoke);
       if (STATIONS.includes(id)) station(bits, cx, cy);
@@ -386,12 +374,12 @@ export class View extends Stage {
         const free = inner(x, y, 11) && busy(x, y) > 1.15 && Math.abs(y - PLACE.goods) + Math.abs(x) * 0.3 > 17 && Math.hypot(x - PLACE.building[0], y - PLACE.building[1]) > 17 && !(MEETINGS.includes(id) && Math.hypot(x - PLACE.stranger[0], y - PLACE.stranger[1]) < 16) && !(STATIONS.includes(id) && Math.hypot(x, y + 40) < 20);
         if (free && near(RIVER, cx + x, cy + y) > 13) put('wheat', cx + x, cy + y, 1 + rnd() * 0.3, rnd);
       }
-      if (kind === 'bog') { each(16 * many, 5, 9, (x, y) => put('reeds', x, y, 0.8 + rnd() * 0.4, rnd)); for (const [a, b] of [[-24, 16], [26, -4], [0, -34], [18, 30]]) water.add(new T.CircleGeometry(8 + rnd() * 6, 18), 'water:#37483d', place(cx + a, -cy - b, 0.45, [0, 0, rnd()], [1.3, 0.75, 1])); mist.push([cx - 14, -cy + 8, 5], [cx + 20, -cy - 12, 5]); }
-      if (kind === 'lake') { const hex = new T.CircleGeometry(S, 6, PI / 6); water.add(hex, 'water:#3b7284', place(cx, -cy, -1, [0, 0, 0])); each(7 * many, 6, 4, (x, y) => put('reeds', x, y, 0.8 + rnd() * 0.4, rnd)); }
+      if (kind === 'bog') { each(16 * many, 5, 9, (x, y) => put('reeds', x, y, 0.8 + rnd() * 0.4, rnd)); for (const [a, b] of [[-24, 16], [26, -4], [0, -34], [18, 30]]) water.add(new T.CircleGeometry(8 + rnd() * 6, 18), 'water:#3c8f86', place(cx + a, -cy - b, 0.6, [0, 0, rnd()], [1.3, 0.75, 1])); }
+      if (kind === 'lake') { each(7 * many, 6, 4, (x, y) => put('reeds', x, y, 0.8 + rnd() * 0.4, rnd)); }
       if (kind === 'village') each(5, 5, 8, (x, y, i) => put(i % 2 ? 'bush' : 'oak', x, y, 0.5 + rnd() * 0.25, rnd));
       if (kind === 'heart') each(6, 6, 8, (x, y) => put('rock', x, y, 0.6 + rnd() * 0.5, rnd));
     }
-    for (const r of RIVERS) strip(water, r, 0, 17, -1.6, 'water:#447a8b');
+    for (const r of RIVERS) { strip(water, r, 0, 17, 0.62, 'plain:#1b3040'); strip(water, r, 0, 12.5, 0.8, 'water:#3fa3c4'); }
     // the country beyond
     const rnd = seeded('beyond');
     for (let i = 0; i < 5200 * many; i++) {
@@ -405,16 +393,13 @@ export class View extends Stage {
     for (const [kind, spots] of Object.entries(grow)) plant(this.world, this.scenery, kind, spots, height);
     const w = new T.Mesh(water.geometry(), this.wet);
     const b = new T.Mesh(bits.geometry(), this.scenery);
-    w.receiveShadow = b.castShadow = b.receiveShadow = true;
-    this.world.add(w, b);
-    if (smoke.length) this.air('smoke', smoke, { each: 6, life: 7, size: 3, grow: 3, drift: [2.4, 1.2, 4.6], scatter: 3, color: '#cfc8c0', alpha: 0.4 }, this.world);
-    if (mist.length) this.air('steam', mist, { each: 5, life: 16, size: 21, grow: 1.7, drift: [1.2, 0.3, 0.25], scatter: 18, color: '#cfd6cc', alpha: 0.13 }, this.world);
-    const far = Array.from({ length: 9 }, (_, i) => [x0 - 200 + i * (BOX.w + 400) / 8, -(y0 - 190 - (i % 3) * 60), 50 + (i % 2) * 30]);
-    this.air('steam', far, { each: 3, life: 40, size: 120, grow: 1.5, drift: [3, 0, 0], scatter: 30, color: '#e6ecf0', alpha: 0.2 }, this.world);
+    const t = new T.Mesh(tiles.geometry(), this.earth);
+    w.receiveShadow = t.receiveShadow = b.castShadow = b.receiveShadow = true;
+    this.world.add(t, w, b);
+    if (smoke.length) this.air('smoke', smoke, { each: 4, life: 6, size: 2.2, grow: 2.2, drift: [2.4, 1.2, 4.6], scatter: 2, color: '#f4efe6' }, this.world);
     const [hx, hy] = at('e5');
-    this.air('smoke', [[hx - 13, -hy + 26, 54], [hx + 5, -hy + 30, 48]], { each: 9, life: 9, size: 6, grow: 3.4, drift: [4, 2, 7], scatter: 5, color: '#4c4542', alpha: 0.55 }, this.world);
+    this.air('smoke', [[hx - 13, -hy + 26, 54], [hx + 5, -hy + 30, 48]], { each: 9, life: 9, size: 6, grow: 3.4, drift: [4, 2, 7], scatter: 5, color: '#8a7d86' }, this.world);
     this.air('ember', { box: [hx - 30, -hy - 10, 6, hx + 30, -hy + 34, 40], n: 26 }, { life: 4, size: 1.3, drift: [2, 1, 9], scatter: 8, color: '#ff9a4a', power: 3, alpha: 0.9 }, this.world);
-    this.air('mote', { box: [x0, -y1, 14, x1, -y0, 90], n: 80 }, { size: 1.3, scatter: 26, color: '#fff0cc', power: 1.5, alpha: 0.4 }, this.world);
   }
 
   /** Each nation's camp: a paved hex behind a low wall, with a tower and its colours at every corner. */
@@ -471,14 +456,14 @@ export class View extends Stage {
 
   sync(d) {
     if (!d?.view) return;
-    this.setLens(d.tilt, d.distance);
     this.resize();
     const { k, x, y } = d.view;
     this.world.scale.setScalar(k);
     this.world.position.set(x - d.box.x * k - this.w / 2, this.h / 2 - y + d.box.y * k, 0);
+    this.pan = { x, y: -y };
+    this.nib = Math.max(0.5, Math.min(1.9, k * 1.15));
     const homes = JSON.stringify(d.homes);
     if (homes !== this.seenHomes) { this.seenHomes = homes; this._homes(d.homes, d.colours); }
-    if (this.post) Object.assign(this.post.look, { reach: 15 * k + 6, sharp: this.far * 0.36 });
     const mood = DAY[d.late > 4 ? 2 : d.late > 2 ? 1 : 0];
     if (mood !== this.day) { this.setMood(mood, this.day ? 3500 : 0); this.day = mood; this.paintwork.knobs.uGlow.value = this.scenery.knobs.uGlow.value = { alpine: 1, golden: 1.4, dusk: 3.2 }[mood]; }
     if (d.things !== this.things) { this.things = d.things; this._stand(d); }

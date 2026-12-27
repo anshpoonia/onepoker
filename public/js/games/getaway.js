@@ -200,8 +200,12 @@ function renderTop(st) {
 // The corridor. It repeats what the rest of the page says, for the eye.
 function renderScene(st) {
   const m = live(st);
-  $('#ga-scene').classList.toggle('off', !m || m.phase === 'over');
-  if (!m || m.phase === 'over') return;
+  const idle = !m || m.phase === 'over';
+  $('#ga-scene').classList.toggle('off', idle);
+  if (idle) { // before and after a game: the crew waits in the hall
+    D.fx.sync({ rooms: m?.rooms || 7, room: 1, cash: 50000, diamond: false, danger: 0, alarm: false, cracked: false, crew: st.players.map((p) => ({ id: p.id, text: initials(p.name), color: `hsl(${hue(p.name)}, 70%, 55%)`, state: 'in' })) });
+    return;
+  }
   const L = m.phase === 'reveal' ? m.last : null;
   const meter = L ? L.meter : m.meter;
   const state = (p) => (L ? (!L.picks?.[p.id] || L.picks[p.id] === 'run' ? 'ran' : L.caught ? 'caught' : 'in') : p.inside ? 'in' : 'ran');
@@ -213,7 +217,7 @@ function renderScene(st) {
     danger: meter < m.lo ? (0.5 * meter) / m.lo : 0.5 + (0.5 * (meter - m.lo)) / Math.max(1, m.hi - m.lo),
     alarm: !!L?.caught,
     cracked: m.phase !== 'choose' && !!m.last?.vault_done,
-    crew: m.players.map((p) => ({ id: p.id, text: initials(nm(p.id)), color: `hsl(${hue(nm(p.id))}, 20%, 38%)`, state: state(p) })),
+    crew: m.players.map((p) => ({ id: p.id, text: initials(nm(p.id)), color: `hsl(${hue(nm(p.id))}, 70%, 55%)`, state: state(p) })),
   });
 }
 
@@ -400,7 +404,7 @@ export function onClick(t) {
   switch (t.dataset.g) {
     case 'pick': pick(t.dataset.k); return true;
     case 'reset-scores':
-      if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' });
+      ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' }));
       return true;
     default: return false;
   }

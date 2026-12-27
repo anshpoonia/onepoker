@@ -201,4 +201,4 @@ screen to see their board. The **Guide** tab has the rules, everybody's powers a
 - **Everybody has to leave?** The clock freezes, and starts again when someone comes back. On a free
   host, a new version or a restart can clear a room, so save a long game first.
 - **Robots don't cheat.** They never see your cards, your ambitions or what's next in the deck.
-- **Slow device?** *Graphics* in the Players tab goes from *Best* down to *Light* and *Flat, no 3D*. On *Auto* it eases off by itself.
+- **Slow device?** Untick *3D scenes behind the game* in the Players tab. Same game, flat picture.

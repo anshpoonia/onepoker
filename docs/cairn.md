@@ -152,7 +152,7 @@ The number beside each name is what they'd score right now, and the **Guide** ta
 | Robots | None | up to 3; you can play alone against them |
 | Robot skill | Fair | or gentle, or sharp |
 | Time per move | 2 min | starts again with every move you make |
-| The stair | Whichever turns up | or choose one |
+| The stair | Surprise us | or choose one |
 
 ---
 
@@ -188,4 +188,4 @@ Tap anybody's name at the top to see everything they have. Tap your deck to see 
 - **Everybody has to leave?** The clock freezes, and starts again when someone comes back. On a free
   host, a new version or a restart can clear a room, so save a long game first.
 - **Robots don't cheat.** They never see your cards or what's next in any pile.
-- **Slow device?** *Graphics* in the Players tab goes from *Best* down to *Light* and *Flat, no 3D*. On *Auto* it eases off by itself.
+- **Slow device?** Untick *3D scenes behind the game* in the Players tab. Same game, flat picture.

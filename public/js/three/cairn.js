@@ -156,16 +156,14 @@ function height(x, y) {
   if (y > c + 40) z += step(c + 60, c + 420, y) * 150 * wild(x + 90, y);
   return z + (noise(x / 21, y / 21) - 0.5) * (1 + wild_ * 9);
 }
-const C = Object.fromEntries(Object.entries({ grass: '#7d8658', dry: '#9a9468', moss: '#5c6b47', rock: '#8b8480', dark: '#6b6568', scree: '#a39a90', snow: '#f1f3f8', earth: '#93866a', deep: '#4b4a55' }).map(([k, v]) => [k, new T.Color(v)]));
+const LAND = ['#7fa558', '#9b90b8', '#f4f8ff']; // grass, rock and snow
+const BARE = LAND.map((c) => new T.Color(c));
 function paint(x, y, z, c) {
   const n = noise(x / 38, y / 38);
   const slope = Math.abs(height(x + 7, y) - z) + Math.abs(height(x, y + 7) - z);
-  if (y > edge(2, x) + 6) { c.copy(C.dark).lerp(C.deep, step(-40, DEEP, z)); return 'rock'; }
-  c.copy(C.grass).lerp(C.dry, n);
-  if (y > -20) c.lerp(C.moss, step(0.4, 0.7, noise(x / 90 + 5, y / 60)) * 0.7);
-  if (y < 0 && z > 215 + n * 60 && slope < 13) { c.copy(C.snow); return 'snow'; }
-  if (slope > 5.5) { c.copy(C.rock).lerp(C.scree, n); return 'rock'; }
-  return 'grass';
+  const rock = y > edge(2, x) + 6 || slope > 7;
+  c.copy(BARE[rock ? 1 : y < 0 && z > 215 + n * 60 ? 2 : 0]);
+  return 'wild';
 }
 
 /** Sheets of drifting mist, thickest where the ground is deepest. */
@@ -173,17 +171,23 @@ const MIST_V = 'varying vec3 vW; varying vec2 vU; void main(){ vU = uv; vec4 w =
 const MIST_F = `precision highp float; precision highp sampler3D; varying vec3 vW; varying vec2 vU; uniform sampler3D uNoise; uniform float uTime, uThick, uSeed; uniform vec3 uTone;
 float f(vec3 p){ return texture(uNoise, p * 4. / 48.).g; }
 void main(){ vec2 q = vW.xy * .0085; float t = uTime * .02; float n = f(vec3(q + vec2(t, t * .3), uSeed + t * .6)) * .65 + f(vec3(q * 2.7 - vec2(t * 1.4, 0.), uSeed + 3.)) * .35;
-  float a = smoothstep(.30, .74, n) * uThick; vec2 e = smoothstep(vec2(0.), vec2(.09, .05), vU) * smoothstep(vec2(0.), vec2(.09, .16), 1. - vU); a *= e.x * e.y;
-  gl_FragColor = vec4(uTone * (.86 + .26 * n), a); }`;
+  float a = (smoothstep(.555, .567, n) * .34 + smoothstep(.62, .632, n) * .4) * min(1., uThick * 3.); vec2 e = smoothstep(vec2(0.), vec2(.09, .05), vU) * smoothstep(vec2(0.), vec2(.09, .16), 1. - vU); a *= e.x * e.y;
+  gl_FragColor = vec4(uTone * (n > .59 ? 1.05 : .93), a);
+#include <colorspace_fragment>
+ }`;
+
+/** How far a thing's top is drawn above its foot. The signs on the terraces are raised by the same amount (.fa-site in cairn.css). */
+const LEAN = 0.6;
 
 export class View extends Stage {
   constructor(host, opts) {
-    super(host, { bleed: true, breeze: true, mood: 'alpine', ...opts });
+    super(host, { bleed: true, breeze: true, mood: 'alpine', lean: LEAN, far: 3, ...opts });
     this.world = new T.Group();
     this.scene.add(this.world);
-    this.paintwork = craft({ envMapIntensity: 0.9 });
-    this.earth = craft({ envMapIntensity: 0.4, clouds: 0.3, damp: 0 });
-    this.scenery = craft({ envMapIntensity: 0.5, clouds: 0.24 });
+    this.paintwork = craft({ nib: 0.7 });
+    this.paintwork.color.setScalar(1.18);
+    this.earth = craft({ outline: false, bands: LAND });
+    this.scenery = craft();
     this.shapes = new Map();
     this.standing = new Map();
     this.z = MIST[0];
@@ -198,14 +202,14 @@ export class View extends Stage {
   _at(x, y, z) { return [x, -y, z]; }
 
   _ground() {
-    const many = this.level > 2 ? 1 : this.level > 1 ? 0.7 : 0.4;
+    const many = 0.7;
     const rnd = seeded('vell');
     this.world.add(land(cuts(X0, X1, -120, 1120, 11, 34), cuts(-900, 1250, -40, 640, 7, 30), height, paint, this.earth));
     const h = new Heap();
     // each terrace: a paved street, a retaining wall with buttresses, and a parapet
     const [from, to] = [-52, 1052];
     [[8, 0, LEVEL.camp, LEVEL.ledge], [EDGE[0] + 14, 1, LEVEL.ledge, 0], [EDGE[1] + 14, 2, 0, DEEP]].forEach(([y0, i, z, z1], row) => {
-      const tones = [['#b7aa90', '#aa9d84', '#c2b69d'], ['#a39a88', '#978e7c', '#ada492'], ['#8e8b80', '#838176', '#99968a']][row];
+      const tones = [['#e8d6a8', '#dec999', '#f0e0b6'], ['#d3c1a4', '#c8b596', '#dccdb2'], ['#b3aec0', '#a7a1b6', '#bfbacb']][row];
       const n = 46;
       const cell = (to - from) / n;
       const rows = Math.round((EDGE[i] - y0) / cell);
@@ -265,7 +269,7 @@ export class View extends Stage {
       }
     }
     wet.add(new T.PlaneGeometry(X1 - X0, 190, 1, 1), 'water:#3f6f7c', place((X0 + X1) / 2, -(EDGE[2] + 175), DEEP + 6, [0, 0, 0]));
-    const w = new T.Mesh(wet.geometry(), craft({ envMapIntensity: 1.1, damp: 0 }));
+    const w = new T.Mesh(wet.geometry(), craft({ outline: false }));
     const g = new T.Mesh(h.geometry(), this.scenery);
     g.castShadow = g.receiveShadow = w.receiveShadow = true;
     this.world.add(w, g);
@@ -283,15 +287,14 @@ export class View extends Stage {
     }
     for (let i = 0; i < 46; i++) { const row = i % 3; const x = -40 + rnd() * 1080; const y = [16, EDGE[0] + 20, EDGE[1] + 20][row] + rnd() * 6; grow[rnd() < 0.7 ? 'bush' : 'reeds'].push([x, y, 0.7 + rnd() * 0.6, rnd() * 6]); }
     for (const [k, list] of Object.entries(grow)) plant(this.world, this.scenery, k, list, height);
-    this.air('steam', this.falls, { each: 5, life: 3.6, size: 9, grow: 2, drift: [0, -3, 7], scatter: 9, color: '#e8f0f3', alpha: 0.34 }, this.world);
-    this.air('snow', { box: [X0, -60, 260, X1, 800, 420], n: Math.round(320 * many) }, { life: 26, size: 1.9, drift: [6, -2, -10], scatter: 16, alpha: 0.75 }, this.world);
-    this.air('mote', { box: [-40, -550, 10, 1040, -10, 120], n: 60 }, { size: 1.4, scatter: 24, color: '#fff0cc', power: 1.4, alpha: 0.4 }, this.world);
+    this.air('steam', this.falls, { each: 4, life: 3, size: 8, grow: 1.6, drift: [0, -3, 6], scatter: 9, color: '#f2fbff' }, this.world);
+    this.air('snow', { box: [X0, -60, 260, X1, 800, 420], n: 110 }, { life: 26, size: 2.4, drift: [6, -2, -10], scatter: 16, alpha: 0.75 }, this.world);
   }
 
   _mist() {
     this.mist = new T.Group();
     const y0 = EDGE[0] - 20;
-    for (let k = 0; k < (this.level > 1 ? 6 : 3); k++) { // thin sheets, one under another, so what's deeper in is paler
+    for (let k = 0; k < 2; k++) { // thin sheets, one under another, so what's deeper in is paler
       const m = new T.Mesh(new T.PlaneGeometry(X1 - X0, 1050), new T.ShaderMaterial({ vertexShader: MIST_V, fragmentShader: MIST_F, transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uTime: clock, uNoise: { value: noiseBlock() }, uThick: { value: [0.34, 0.4, 0.44, 0.5, 0.55, 0.6][k] }, uSeed: { value: k * 1.7 }, uTone: { value: new T.Color(['#f3f1f6', '#eae8f0', '#e0deea', '#d6d5e4', '#cccbdc', '#c2c2d6'][k]) } } }));
       m.position.set((X0 + X1) / 2, -(y0 + 525), -k * 11 - (k > 3 ? (k - 3) * 22 : 0));
       m.renderOrder = 4 - k;
@@ -333,12 +336,12 @@ export class View extends Stage {
 
   sync(d) {
     if (!d?.view) return;
-    this.setLens(d.tilt, d.distance);
     this.resize();
-    if (this.post) Object.assign(this.post.look, { reach: 15 * d.view.k + 6, sharp: this.far * 0.36 });
     const { k, x, y } = d.view;
     this.world.scale.setScalar(k);
     this.world.position.set(x - this.w / 2, this.h / 2 - y, 0);
+    this.pan = { x, y: -y };
+    this.nib = Math.max(0.7, Math.min(1.9, k * 1.3));
     const news = `${d.seq}|${d.sites.map((s) => s.tile + s.warden).join()}|${d.scouts.map((v) => v.key + v.site).join()}`;
     if (news !== this.seen) { const first = !this.seen; this.seen = news; this._stand(d, first); }
     if (d.day !== this.day) {
@@ -380,7 +383,7 @@ export class View extends Stage {
       if (from) { const [x, y] = SPOT[s.id]; const big = inGorge(s.id) ? 1.2 : 1.1; for (const [a, b, c] of from) smoky.push([x - (isCamp(s.id) ? 0 : 19 * big) + a * big, -(y - 20) + b * big, levelOf(s.id) + c * big]); }
     }
     const plume = JSON.stringify(smoky);
-    if (plume !== this.plume) { this.plume = plume; if (this.smoke) this.drop(this.smoke); this.smoke = smoky.length ? this.air('smoke', smoky, { each: 8, life: 7, size: 4, grow: 3.2, drift: [3, 1.4, 6], scatter: 4, color: '#8d868a', alpha: 0.5 }, this.world) : null; }
+    if (plume !== this.plume) { this.plume = plume; if (this.smoke) this.drop(this.smoke); this.smoke = smoky.length ? this.air('smoke', smoky, { each: 8, life: 7, size: 4, grow: 3.2, drift: [3, 1.4, 6], scatter: 4, color: '#e6e0e2' }, this.world) : null; }
     for (const v of d.scouts) {
       const [x, y] = SPOT[v.site];
       const big = inGorge(v.site) ? 1.2 : 1.1;

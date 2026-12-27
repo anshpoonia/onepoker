@@ -1,8 +1,9 @@
-// The front page: a turntable in a dark lounge, with a small scene on it for every game.
-// Choosing a game swings its scene round to the front, under the lamp.
-import { T, Stage, ease, paint, swing, tint } from './stage.js';
+// The front page: a turntable with a small scene on it for every game. Turn it by hand (drag,
+// flick, wheel or press a scene) or by choosing a game; whatever comes to the front is chosen.
+import { T, Stage, paint, tint } from './stage.js';
 import { Heap, place } from './heap.js';
-import { craft } from './craft.js';
+import { craft, toon } from './craft.js';
+import { MOODS } from './sky.js';
 import { Kit, faceUp } from './kit.js';
 import { cardFace, cardGeometry, makeCar } from './karts_kit.js';
 import { WORKS, boat, canal, cottage, plinth } from './soot.js';
@@ -12,7 +13,7 @@ import { seeded } from '../soot/map.js';
 
 const PI = Math.PI;
 const R = 118; // how big a scene is
-const ORDER = ['karts', 'soot', 'cairn', 'colossus', 'marshal', 'sovereign', 'poker', 'tycoon', 'blackjack', 'bridge', 'mafia', 'getaway', 'inkling', 'dice', 'bluff'];
+let ORDER = ['karts', 'soot', 'cairn', 'colossus', 'marshal', 'sovereign', 'poker', 'tycoon', 'blackjack', 'bridge', 'mafia', 'getaway', 'inkling', 'dice', 'bluff'];
 const RING = 660;
 const FELT = { poker: 'cloth:#5e2833', blackjack: 'cloth:#2a5a47', bridge: 'cloth:#34536a', dice: 'cloth:#5a3a2b', bluff: 'cloth:#4a3c60' };
 
@@ -162,7 +163,7 @@ const SCENES = {
       line('#2b2523', [120, 200], [120, 300], [240, 300], [240, 200]); line('#2b2523', [104, 204], [180, 138], [256, 204], [104, 204]);
       line('#2b2523', [330, 300], [330, 240]); x.fillStyle = '#5f8f55'; x.beginPath(); x.arc(330, 210, 42, 0, 7); x.fill(); x.stroke();
     });
-    const board = new T.Mesh(new T.BoxGeometry(124, 3, 93), [0, 1, 2, 3, 4, 5].map((i) => new T.MeshStandardMaterial(i === 3 ? { map: page, roughness: 0.9 } : { color: '#e9dfc9' })));
+    const board = new T.Mesh(new T.BoxGeometry(124, 3, 93), [0, 1, 2, 3, 4, 5].map((i) => (i === 3 ? toon('#ffffff', { map: page }) : toon('#e9dfc9'))));
     board.position.set(0, 26, 62); board.rotation.x = -0.18; board.castShadow = board.receiveShadow = true; add(board);
     h.both((t) => h.rod([t * 46, 16, 0], [t * 10, 40, 124], 2.2, 1.8, 'plank:#c79b62', 8)); h.rod([0, 74, 0], [0, 40, 118], 2.2, 1.8, 'plank:#c79b62', 8).box(0, 18, 12, 132, 9, 3.6, 'plank:#c79b62');
     h.put(new Heap().rod([-46, 0, 0], [34, 0, 0], 7, 7, 'lacquer:#e0a83a', 6).rod([34, 0, 0], [48, 0, 0], 7, 1.8, 'plank:#e6cba0', 12).rod([48, 0, 0], [53, 0, 0], 1.8, 0.2, 'coal:#2b2523', 10).rod([-54, 0, 0], [-46, 0, 0], 7, 7, 'metal:#c9c5c0', 14).rod([-63, 0, 0], [-54, 0, 0], 6.4, 6.8, 'plain:#d98a86', 14), place(10, -66, 7, [0.3, 0, 0.22]));
@@ -185,44 +186,45 @@ const SCENES = {
 };
 const cottageAt = (i) => (g) => g.put(cottage(1.3, ['plaster:#efe2c6', 'brick:#b87a60', 'plaster:#dcc1a2'][Math.abs(Math.round(i)) % 3], ['slate:#a8644c', 'slate:#7f7a78', 'slate:#8f6a5c'][Math.abs(Math.round(i)) % 3]), new T.Matrix4());
 
-const LAMP = { karts: '#ffe2ba', soot: '#ffc98a', cairn: '#d8e6ff', colossus: '#ffe0a6', marshal: '#ffdcb0', sovereign: '#a9c4ff', poker: '#ffd9ae', tycoon: '#ffcf9a', blackjack: '#fff0d0', bridge: '#ffe6c4', mafia: '#93aef0', getaway: '#ffd8c8', inkling: '#fff2dc', dice: '#ffd2a0', bluff: '#f0d0ff' };
+let N = ORDER.length;
+let SLOT = (PI * 2) / N;
 
 export class View extends Stage {
   constructor(host, opts) {
-    super(host, { bleed: true, breeze: true, tilt: 1.06, mood: 'lounge', ...opts });
+    super(host, { bleed: true, breeze: true, tilt: 1.2, nib: 2.2, ...opts, mood: mood() });
+    ORDER = (opts.order || ORDER).filter((id) => SCENES[id]); // the same order as the strip below it
+    N = ORDER.length;
+    SLOT = (PI * 2) / N;
     this.kit = new Kit();
-    this.build = craft({ envMapIntensity: 0.9, glow: 2.6 });
+    this.build = craft({ glow: 1.6 });
     this.stand = new T.Group();
     this.scene.add(this.stand);
     this.table = new T.Group();
     this.table.position.y = RING;
     this.stand.add(this.table);
     this.scenes = new Map();
-    this.turn = 0;
-    this._room();
-    this.lamp = new T.SpotLight('#ffe2ba', 1, 0, 0.42, 0.75, 0);
-    this.lamp.position.set(-120, -260, 900);
-    this.scene.add(this.lamp, this.lamp.target);
-    this.look = { x: 0, y: 0, tx: 0, ty: 0 };
-    this.onPoint = (e) => { this.look.tx = e.clientX / innerWidth - 0.5; this.look.ty = e.clientY / innerHeight - 0.5; };
-    addEventListener('pointermove', this.onPoint, { passive: true });
-    if (this.post) Object.assign(this.post.look, { blur: 1, glow: 0.075, vignette: 0.7, tiltShift: 0, saturation: 0.92, exposure: 0.98 });
+    this.turn = 0; // how far round the table is, and how fast it's going (radians a second)
+    this.speed = 0;
+    this._ring();
+    this._hands();
   }
 
-  _room() {
+  /** The turntable itself, in the colours of the palette. */
+  _ring() {
     const h = new Heap();
-    // the big table wears whichever palette has been chosen
-    const dye = (name, k) => `#${tint(name).multiplyScalar(k).getHexString()}`;
-    disc(h, 5200, -420, -412, 'plank:#38241b', 60);
-    // the turntable, sunk into a big table
-    h.rod([0, RING, -40], [0, RING, -21], RING + 330, RING + 330, `lacquer:${dye('--rail2', 0.55)}`, 160).rod([0, RING, -21], [0, RING, -20], RING + 300, RING + 300, `cloth:${dye('--felt2', 0.42)}`, 160);
-    for (const r of [RING + 318, RING + 184, RING - 184]) h.add(new T.TorusGeometry(r, 3, 8, 220), 'gold:#c9a055', place(0, RING, -20, [0, 0, 0]));
+    const dye = (name, k = 1) => `#${tint(name).multiplyScalar(k).getHexString()}`;
+    h.rod([0, 0, -64], [0, 0, -21], RING + 186, RING + 196, `plain:${dye('--felt2')}`, 160);
+    for (let i = 0; i < N * 2; i++) { // a sunburst, two rays to a scene
+      const [a, b, c] = [i * SLOT / 2, (i + 0.5) * SLOT / 2, (i + 1) * SLOT / 2].map((q) => q - PI / 2 - SLOT / 4);
+      const at = (q, r) => [Math.cos(q) * r, Math.sin(q) * r, -20];
+      const tone = `plain:${dye(i % 2 ? '--felt2' : '--felt1')}`;
+      for (const [p, q] of [[a, b], [b, c]]) h.tri([0, 0, -20], at(p, RING + 196), at(q, RING + 196), tone);
+    }
+    for (const [r, t] of [[RING + 190, 5], [RING - 170, 4]]) h.add(new T.TorusGeometry(r, t, 8, 200), `plain:${dye('--gold')}`, place(0, 0, -19, [0, 0, 0]));
+    for (let i = 0; i < N * 4; i++) { const a = (i / (N * 4)) * PI * 2; if (i % 4 === 2) h.rod([Math.cos(a) * RING, Math.sin(a) * RING, -20], [Math.cos(a) * RING, Math.sin(a) * RING, -15], 11, 11, `plain:${dye('--gold')}`, 24); }
     const m = new T.Mesh(h.geometry(), this.build);
-    m.receiveShadow = true;
-    this.stand.add(m);
-    // lamps a long way off, out of focus
-    this.bokeh = this.air('mote', { box: [-2600, 2300, 60, 2600, 3400, 1500], n: 60 }, { size: 74, scatter: 26, color: '#ffb770', power: 1.5, alpha: 0.42, colors: ['#ffd9a0', '#ff9a5c', '#ffe6c4', '#e0705a'] }, this.stand);
-    this.air('mote', { box: [-420, -260, 0, 420, 420, 420], n: 130 }, { size: 1.8, scatter: 40, color: '#ffe0b0', power: 1.7, alpha: 0.55 }, this.stand);
+    m.receiveShadow = m.castShadow = true;
+    this.table.add(m);
   }
 
   /** Build one scene and stand it in its place on the turntable. */
@@ -230,12 +232,11 @@ export class View extends Stage {
     if (this.scenes.has(id) || this.dead) return this.scenes.get(id);
     const g = new T.Group();
     const h = new Heap();
-    disc(h, R + 9, -20, -6, 'lacquer:#4a2c20', 96, R + 7); disc(h, R + 7, -6, -1, 'lacquer:#5d3828', 96, R + 3);
-    ringOf(h, R + 4.5, 1.8, -1, 'gold:#d0a65c');
+    disc(h, R + 9, -20, -4, `plain:#${tint('--rail1').getHexString()}`, 96, R + 6); disc(h, R + 6, -4, -1, `plain:#${tint('--gold').getHexString()}`, 96, R + 5);
     const add = (o) => { o.traverse((n) => { if (n.isMesh) n.castShadow = n.receiveShadow = true; }); g.add(o); };
     const card = (rank, suit, x, y, z, turn, w, tipped) => {
-      const m = new T.Mesh(this.kit.once(`cg${w}`, () => cardGeometry(w, w * 1.4, 0.7)), this.kit.once(`cf${rank}${suit}`, () => [new T.MeshStandardMaterial({ map: cardFace(rank === 'T' ? '10' : rank, suit), roughness: 0.55, envMapIntensity: 0.6 }), new T.MeshStandardMaterial({ color: '#f3eadb', roughness: 0.8 })]));
-      m.position.set(x, y, z);
+      const m = new T.Mesh(this.kit.once(`cg${w}`, () => cardGeometry(w, w * 1.4, 0.7)), this.kit.once(`cf${rank}${suit}`, () => [toon('#ffffff', { map: cardFace(rank === 'T' ? '10' : rank, suit) }), toon('#f3eadb')]));
+      m.position.set(x, y, z + 1.6);
       m.rotation.set(tipped ? 0.95 : 0, 0, turn);
       add(m);
     };
@@ -243,63 +244,157 @@ export class View extends Stage {
     const m = new T.Mesh(h.geometry(), this.build);
     m.castShadow = m.receiveShadow = true;
     g.add(m);
-    if (extra.smoke) this.air('smoke', extra.smoke, { each: 9, life: 6, size: 6.5, grow: 3, drift: [5, 2, 9], scatter: 6, color: '#8d827c', alpha: 0.5 }, g);
-    const a = (ORDER.indexOf(id) / ORDER.length) * PI * 2 - PI / 2;
+    if (extra.smoke) this.air('smoke', extra.smoke, { each: 5, life: 5, size: 7, grow: 2.2, drift: [5, 2, 9], scatter: 5, color: '#f1ece2' }, g);
+    const a = ORDER.indexOf(id) * SLOT - PI / 2;
     const seat = new T.Group();
     seat.position.set(Math.cos(a) * RING, Math.sin(a) * RING, 0);
     seat.rotation.z = a + PI / 2;
     seat.add(g);
     this.table.add(seat);
-    const s = { g, seat, spin: 0 };
+    const s = { g, seat, up: 0 };
     this.scenes.set(id, s);
-    this.shadowy = true;
+    this.draw();
     return s;
+  }
+
+  // ------------------------------------------------------------------ turning it by hand
+  /** Drag it, flick it, roll it with the wheel, or press the scene you want. */
+  _hands() {
+    const on = (e, f, o) => { this.host.addEventListener(e, f, o); (this.off ||= []).push(() => this.host.removeEventListener(e, f, o)); };
+    const reach = () => 1 / (RING * this.k * 0.92); // how far round a pixel is, at the front
+    on('pointerdown', (e) => {
+      if (e.button) return;
+      this.held = { id: e.pointerId, x: e.clientX, y: e.clientY, from: this.turn, far: 0, trail: [[e.timeStamp, e.clientX]] };
+      this.goal = null; this.speed = 0;
+      this.host.setPointerCapture(e.pointerId);
+    });
+    on('pointermove', (e) => {
+      const g = this.held;
+      if (!g || g.id !== e.pointerId) return;
+      const dx = e.clientX - g.x;
+      g.far = Math.max(g.far, Math.abs(dx));
+      if (g.far < 6) return;
+      this.host.classList.add('dragging');
+      this.turn = g.from + dx * reach();
+      g.trail.push([e.timeStamp, e.clientX]);
+      while (g.trail.length > 2 && e.timeStamp - g.trail[0][0] > 90) g.trail.shift();
+      this._near();
+      this.draw();
+    });
+    const up = (e) => {
+      const g = this.held;
+      if (!g || g.id !== e.pointerId) return;
+      this.held = null;
+      this.host.classList.remove('dragging');
+      if (g.far < 6) { const id = this._hit(e.clientX, e.clientY); if (e.type === 'pointerup' && id) this.go(id); else this._settle(); return; }
+      const [[t0, x0], [t1, x1]] = [g.trail[0], g.trail[g.trail.length - 1]];
+      this.speed = e.timeStamp - t1 > 60 ? 0 : ((x1 - x0) / Math.max(1, t1 - t0)) * 1000 * reach();
+      this._settle(g.from);
+    };
+    on('pointerup', up); on('pointercancel', up);
+    on('wheel', (e) => {
+      e.preventDefault();
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!this.rolled) this.rolled = { from: this.turn };
+      this.goal = null; this.speed = 0;
+      this.turn -= Math.max(-60, Math.min(60, e.deltaMode ? d * 24 : d)) * reach() * 0.9;
+      this._near();
+      clearTimeout(this.rest); this.rest = setTimeout(() => { const { from } = this.rolled; this.rolled = null; this._settle(from); }, 120);
+      this.draw();
+    }, { passive: false });
+  }
+
+  /** Come to rest on a scene: the one it would have rolled to, and always the next one if it was clearly on its way there. */
+  _settle(from = this.turn) {
+    const start = Math.round(-from / SLOT);
+    const gone = -(this.turn + Math.max(-1.1, Math.min(1.1, this.speed * 0.24)) - from) / SLOT;
+    let i = Math.round(start + gone);
+    if (i === start && Math.abs(gone) > 0.06) i += Math.sign(gone);
+    this.goal = -i * SLOT;
+    this._tell(ORDER[((i % N) + N) % N]);
+    this.draw();
+  }
+
+  _near() { const i = Math.round(-this.turn / SLOT); const id = ORDER[((i % N) + N) % N]; if (id !== this.front) { this.front = id; this.opts.near?.(id); } }
+  _tell(id) { this.front = this.game = id; this.opts.pick?.(id); }
+
+  /** Which scene is under a point of the window? */
+  _hit(x, y) {
+    let best = null;
+    const v = new T.Vector3();
+    for (const [id, s] of this.scenes) {
+      s.g.getWorldPosition(v);
+      const c = this.seen(v.x, v.y, v.z);
+      const [px, py] = [c.x + this.left, c.y + this.top];
+      const size = this.k * R * (this.far / (this.far + v.y * Math.sin(this.tilt)));
+      const d = Math.hypot((x - px) / size, (y - py + size * 0.2) / (size * 0.8));
+      if (v.y < RING * this.k * 0.8 && d < 1.15 && (!best || d < best.d)) best = { id, d };
+    }
+    return best?.id;
+  }
+
+  /** Turn to a game, the short way round. */
+  go(id) {
+    let to = -ORDER.indexOf(id) * SLOT;
+    to += Math.round((this.turn - to) / (PI * 2)) * PI * 2;
+    this.goal = to;
+    this._tell(id);
+    this.draw();
   }
 
   sync(d = {}) {
     this.resize();
+    this.k = Math.min(this.w / 330, this.h / 250, 2.3);
+    this.stand.scale.setScalar(this.k);
+    this.stand.position.set(0, -26 * this.k, -34 * this.k);
+    this.reach = R * this.k * 1.5; // shadows are for the scene in front
+    this._light();
     const id = ORDER.includes(d.game) ? d.game : ORDER[0];
-    const k = Math.min(this.w / 330, this.h / 250, 2.5);
-    this.stand.scale.setScalar(k);
-    this.stand.position.set(0, -30 * k, -34 * k);
-    if (this.post) this.post.look.sharp = 150 * k;
-    if (id !== this.game) {
-      const first = !this.game;
-      this.game = id;
-      const s = this._scene(id);
-      let to = -(ORDER.indexOf(id) / ORDER.length) * PI * 2;
-      while (to - this.turn > PI) to -= PI * 2;
-      while (to - this.turn < -PI) to += PI * 2;
-      const from = this.turn;
-      this.moves.delete(this.swing);
-      const ms = first ? 1700 : 850 + Math.abs(to - from) * 380;
-      const start = first ? to + 0.5 : from;
-      this.swing = this.move(ms, (t) => { this.turn = start + (to - start) * swing(t); this.table.rotation.z = this.turn; });
-      this.move(ms * 0.9, (t) => { s.g.position.z = Math.sin(PI * ease(t)) * 16; });
-      const [a, b] = [this.lamp.color.clone(), new T.Color(LAMP[id])];
-      this.move(900, (t) => { this.lamp.color.lerpColors(a, b, t); });
-      this.lamp.intensity = 3.6;
-      if (first) ORDER.map((_, i) => ORDER[(ORDER.indexOf(id) + (i % 2 ? (i + 1) / 2 : ORDER.length - i / 2)) % ORDER.length]).forEach((x, i) => this.move(90, () => {}, { delay: 500 + i * 130, done: () => { if (!this.dead) this._scene(x); } })); // the rest, nearest first, a few at a time
-    }
+    if (!this.game) { // the first time: the one that's wanted, then the rest, nearest first, a few at a time
+      this.game = this.front = id;
+      this.goal = -ORDER.indexOf(id) * SLOT;
+      this.turn = this.calm ? this.goal : this.goal + 0.7;
+      this._scene(id);
+      const from = ORDER.indexOf(id);
+      const rest = Array.from({ length: N - 1 }, (_, i) => ORDER[(from + (i % 2 ? -1 : 1) * (Math.floor(i / 2) + 1) + N) % N]);
+      const next = () => { if (this.dead || !rest.length) return; if (!this.held) this._scene(rest.shift()); this.later = setTimeout(next, 45); };
+      this.later = setTimeout(next, 260);
+    } else if (id !== this.game) this.go(id);
     this.draw();
   }
 
   tick(now) {
-    const dt = Math.min(0.1, (now - (this.then || now)) / 1000);
+    const dt = Math.min(0.05, (now - (this.then || now)) / 1000);
     this.then = now;
-    const l = this.look;
-    l.x += (l.tx - l.x) * Math.min(1, dt * 3);
-    l.y += (l.ty - l.y) * Math.min(1, dt * 3);
-    this.stand.rotation.z = l.x * 0.16;
-    this.stand.rotation.x = l.y * 0.05;
-    const s = this.scenes.get(this.game);
-    if (s && !this.calm) { s.spin += dt * 0.14; s.g.rotation.z = Math.sin(s.spin) * 0.55; }
-    for (const [id, o] of this.scenes) if (id !== this.game) o.g.rotation.z *= 0.96;
+    this.alive = false;
+    if (!this.held && this.goal !== null && this.goal !== undefined) { // a spring that doesn't overshoot
+      const gap = this.goal - this.turn;
+      if (Math.abs(gap) < 0.0004 && Math.abs(this.speed) < 0.004) { this.turn = this.goal; this.speed = 0; } else {
+        for (let i = 0; i < 4; i++) { this.speed += ((this.goal - this.turn) * 46 - this.speed * 13.4) * (dt / 4); this.turn += this.speed * (dt / 4); }
+        this.alive = true;
+      }
+    }
+    this.table.rotation.z = this.turn;
+    for (const [id, s] of this.scenes) { // the one in front steps up and turns to look at you
+      const want = id === this.front ? 1 : 0;
+      s.up += (want - s.up) * Math.min(1, dt * 7);
+      if (Math.abs(want - s.up) > 0.003) this.alive = true;
+      s.g.position.z = s.up * 14;
+      s.g.scale.setScalar(0.84 + s.up * 0.2);
+      s.g.rotation.z = s.up * Math.sin(now / 2600) * 0.32;
+    }
   }
 
   dispose() {
-    removeEventListener('pointermove', this.onPoint);
+    clearTimeout(this.later); clearTimeout(this.rest);
+    for (const f of this.off || []) f();
     super.dispose();
     this.build.dispose();
   }
+}
+
+/** The page behind it: rays out of the middle, in the palette's colours. */
+function mood() {
+  const c = (n) => `#${tint(n).getHexString()}`;
+  return { ...MOODS.lounge, rays: 1, paper: [c('--sky1'), c('--sky2')], print: c('--sky3'), amount: 0.62 };
 }

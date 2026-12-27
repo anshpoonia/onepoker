@@ -8,7 +8,7 @@ import { $, $$, esc, hue, initials, storage, setHTML, miniCard, miniBid } from '
 import { fieldsHTML, readFields, writeFields } from './forms.js';
 import { GAMES, byId } from './games/index.js';
 import { ICONS } from './icons.js';
-import { GRAPHICS, applyLook, graphics, onLook, setGraphics, setLook, swatchesHTML } from './look.js';
+import { applyLook, onLook, setLook, setSimple, simple, swatchesHTML } from './look.js';
 import { open3D } from './stage.js';
 
 // ===================================================================== state
@@ -42,6 +42,7 @@ const ctx = {
   post: (msg) => net.send(msg),
   fast: (text) => net.sendFast(text),
   toast,
+  ask,
   addLocalLog,
   nameOf,
   isHost,
@@ -194,11 +195,20 @@ function showLanding(message) {
   if (message) toast(message);
 }
 
-// The little still life on the front page, once the page itself is up.
+// Choose a game: from the strip, the arrows, or by turning the table.
+function pickGame(id) {
+  if (!byId[id] || id === S.pick) return;
+  S.pick = id;
+  storage.set('felt.lastGame', id);
+  renderPicker();
+}
+const spin = (d) => pickGame(GAMES[(GAMES.findIndex((g) => g.meta.id === S.pick) + d + GAMES.length) % GAMES.length].meta.id);
+
+// The turntable on the front page, once the page itself is up.
 function showHero() {
   clearTimeout(S.heroT);
   S.heroT = setTimeout(() => {
-    if (!S.hero && !$('#landing').classList.contains('hidden')) { S.hero = open3D($('#hero'), 'shelf'); S.hero.sync({ game: S.pick }); }
+    if (!S.hero && !$('#landing').classList.contains('hidden')) { S.hero = open3D($('#hero'), 'shelf', { order: GAMES.map((g) => g.meta.id), pick: pickGame }); S.hero.sync({ game: S.pick }); }
   }, 60);
 }
 
@@ -221,6 +231,9 @@ function mountGame(id) {
   useStyles(id);
   showDrawer(drawerFirst(), false);
   mod.mount(ctx);
+  holdBar(true);
+  barWatch.disconnect();
+  if ($('#dock').firstElementChild) barWatch.observe($('#dock').firstElementChild);
   // Some games add a tab of their own to the side panel (Poker's hand rankings).
   $('#tab-game').textContent = mod.extraTab?.label || '';
   $('#tab-game').classList.toggle('hidden', !mod.extraTab);
@@ -260,6 +273,7 @@ function renderPicker() {
     $('.game-card.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   }
   S.hero?.sync({ game: S.pick });
+  setHTML($('#hero-flat'), ICONS[S.pick]);
   const box = $('#host-fields');
   if (box.dataset.game !== meta.id) {
     box.dataset.game = meta.id;
@@ -373,18 +387,20 @@ async function copyInvite() {
 function confirmLeave() {
   const st = S.st;
   const msg = S.mod?.leaveText?.(st) || 'Leave the room?';
-  if (window.confirm(msg)) {
-    if (!net.send({ t: 'leave' })) { forgetSeat(S.session?.room); showLanding(); }
-  }
+  ask(msg, 'Leave').then((ok) => {
+    if (ok && !net.send({ t: 'leave' })) { forgetSeat(S.session?.room); showLanding(); }
+  });
 }
 
 function switchGame(id) {
   const meta = byId[id]?.meta;
   if (!meta || !S.st) return;
-  if (!confirm(`Switch the room to ${meta.title}? Everyone stays seated; the current game's scores reset.`)) return;
-  S.dismissedOver = null;
-  closeModal();
-  send({ t: 'switch', game: id, settings: savedSettings(id) });
+  ask(`Switch the room to ${meta.title}? Everyone stays seated; the current game's scores reset.`, 'Switch').then((ok) => {
+    if (!ok) return;
+    S.dismissedOver = null;
+    closeModal();
+    send({ t: 'switch', game: id, settings: savedSettings(id) });
+  });
 }
 
 // ===================================================================== rendering
@@ -393,6 +409,8 @@ function render() {
   if (!st || !S.mod) return;
   renderTop(st);
   S.mod.render(st);
+  const stage = S.mod.barKey?.(st); // a game with quite different bars at different times starts afresh for each
+  if (stage !== S.barKey) { S.barKey = stage; holdBar(true); }
   renderDrawer(st);
   renderModal(st);
   const t = S.mod.title?.(st);
@@ -449,7 +467,7 @@ function renderDrawer(st) {
 function renderLook() {
   setHTML($('#landing-looks'), swatchesHTML());
   setHTML($('#prefs-look'), `${swatchesHTML()}
-    <label class="gfx"><span>Graphics</span><select data-pref="graphics" title="Auto eases off by itself if this device can't keep up">${GRAPHICS.map(([k, t]) => `<option value="${k}" ${graphics() === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`);
+    <label class="check"><input type="checkbox" data-pref="3d" ${simple() ? '' : 'checked'}><span>3D scenes behind the game</span></label>`);
 }
 
 // Games with private channels (Mafia) describe where you can talk right now.
@@ -617,6 +635,21 @@ function closeModal() {
   $('#modal').innerHTML = '';
 }
 
+// "Are you sure?", in our own words and on our own page. Resolves to true or false.
+let answer = () => {};
+function ask(text, yes = 'Yes') {
+  answer(false); // one question at a time
+  const box = $('#ask');
+  const from = document.activeElement;
+  box.innerHTML = `<div class="modal-card ask-card" role="alertdialog" aria-modal="true" aria-label="${esc(text)}"><p>${esc(text)}</p>
+    <div class="modal-actions"><button class="btn" data-act="no">Cancel</button><button class="btn primary" data-act="yes">${esc(yes)}</button></div></div>`;
+  box.classList.remove('hidden');
+  $('[data-act=yes]', box).focus({ preventScroll: true });
+  return new Promise((done) => {
+    answer = (ok) => { answer = () => {}; box.classList.add('hidden'); box.innerHTML = ''; from?.focus?.({ preventScroll: true }); done(ok); };
+  });
+}
+
 // ----------------------------------------------------------------- misc UI
 function toast(text, kind = '') {
   if (!text) return;
@@ -675,6 +708,22 @@ function updateUnread() {
   $('#tab-dot').classList.toggle('hidden', S.unread === 0 || currentTab() === 'log');
 }
 
+// The bar at the bottom keeps the tallest it has been in this game, so the table above it doesn't
+// hop about every time a button comes or goes. (On a small screen it gives the room back instead.)
+let hold = 0;
+const barWatch = new ResizeObserver(() => holdBar());
+function holdBar(reset = false) {
+  const dock = $('#dock');
+  const inner = dock.firstElementChild;
+  if (reset || !inner) { hold = 0; dock.style.minHeight = ''; }
+  if (!inner) return;
+  const c = getComputedStyle(dock);
+  const h = inner.offsetHeight ? Math.ceil(inner.offsetHeight + parseFloat(c.paddingTop) + parseFloat(c.paddingBottom)) : 0;
+  if (h <= hold || innerHeight < 680 || innerWidth < 900) return;
+  hold = h;
+  dock.style.minHeight = `${h}px`;
+}
+
 function layout() {
   if ($('#game').classList.contains('hidden')) return;
   S.mod?.layout();
@@ -694,13 +743,11 @@ function tick() {
 // ===================================================================== events
 function onClick(e) {
   unlock();
-  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-card],[data-rank],[data-chip],[data-level],[data-call],[data-pick],[data-look]');
+  const t = e.target.closest('[data-a],[data-act],[data-raise],[data-pre],[data-emoji],[data-tab],[data-g],[data-face],[data-card],[data-rank],[data-chip],[data-level],[data-call],[data-pick],button[data-look]');
   if (!t || t.disabled) return;
   if (t.dataset.look) { setLook(t.dataset.look); return; }
   if (t.dataset.pick) {
-    S.pick = t.dataset.pick;
-    storage.set('felt.lastGame', S.pick);
-    renderPicker();
+    pickGame(t.dataset.pick);
     return;
   }
   if (S.mod && !$('#game').classList.contains('hidden') && S.mod.onClick?.(t, e)) return;
@@ -710,20 +757,22 @@ function onClick(e) {
   const meta = S.mod?.meta;
   switch (t.dataset.act) {
     case 'copy': copyInvite(); break;
+    case 'spin': spin(Number(t.dataset.d)); break;
     case 'start': S.dismissedOver = null; closeModal(); send({ t: 'start' }); break;
     case 'pause': send({ t: 'pause', value: true }); break;
     case 'resume': send({ t: 'pause', value: false }); break;
-    case 'end': if (confirm(meta?.endConfirm || 'End the game now?')) send({ t: 'end' }); break;
+    case 'end': ask(meta?.endConfirm || 'End the game now?', 'End it').then((ok) => ok && send({ t: 'end' })); break;
     case 'reset':
-      if (!meta?.resetConfirm || confirm(meta.resetConfirm)) { S.dismissedOver = null; closeModal(); send({ t: 'reset' }); }
+      (meta?.resetConfirm ? ask(meta.resetConfirm) : Promise.resolve(true)).then((ok) => { if (ok) { S.dismissedOver = null; closeModal(); send({ t: 'reset' }); } });
       break;
     case 'switch': switchGame(t.dataset.game); break;
     case 'leave': confirmLeave(); break;
     case 'give-cancel': ctx.setGiveOpen(null); break;
-    case 'make-host': if (confirm(`Make ${nameOf(t.dataset.id)} the host?`)) send({ t: 'host', target: t.dataset.id }); break;
-    case 'kick': if (confirm(`Remove ${nameOf(t.dataset.id)} from the room?`)) send({ t: 'kick', target: t.dataset.id }); break;
+    case 'make-host': ask(`Make ${nameOf(t.dataset.id)} the host?`, 'Make host').then((ok) => ok && send({ t: 'host', target: t.dataset.id })); break;
+    case 'kick': ask(`Remove ${nameOf(t.dataset.id)} from the room?`, 'Remove').then((ok) => ok && send({ t: 'kick', target: t.dataset.id })); break;
     case 'dismiss-over': S.dismissedOver = t.dataset.key; closeModal(); break;
     case 'chat-ch': S.chatCh = t.dataset.ch; if (S.st) renderChatBox(S.st); $('#chat-input').focus(); break;
+    case 'yes': case 'no': answer(t.dataset.act === 'yes'); break;
     case 'take-back': closeModal(); if (S.session) net.send({ t: 'resume', room: S.session.room, token: S.session.token }); break;
     case 'rejoin': {
       const code = t.dataset.code;
@@ -738,6 +787,11 @@ function onClick(e) {
 }
 
 function onKey(e) {
+  if (!$('#ask').classList.contains('hidden')) { if (e.key === 'Escape') answer(false); return; }
+  if (!$('#landing').classList.contains('hidden')) { // the front page: left and right turn the table
+    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); spin(e.key === 'ArrowLeft' ? -1 : 1); }
+    return;
+  }
   if (!S.st || !S.mod || $('#game').classList.contains('hidden')) return;
   const tag = e.target.tagName;
   const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
@@ -753,10 +807,16 @@ function bindUI() {
   document.addEventListener('pointerdown', unlock, { once: true });
   document.addEventListener('change', (e) => {
     const pref = e.target.dataset?.pref;
-    if (pref === 'graphics') setGraphics(e.target.value);
+    if (pref === '3d') setSimple(!e.target.checked);
     else if (pref) S.mod?.onPref?.(pref, e.target.checked);
   });
   onLook(() => { renderLook(); S.mod?.onLook?.(); });
+  $('#game-picker').addEventListener('wheel', (e) => { // an ordinary mouse wheel moves the strip sideways
+    const el = e.currentTarget;
+    if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    el.scrollLeft += e.deltaY;
+  }, { passive: false });
 
   // Landing: host
   const hf = $('#host-form');
@@ -838,7 +898,7 @@ function bindUI() {
 
   for (const link of $$('link[data-css]')) link.addEventListener('load', () => layout());
   new ResizeObserver(() => layout()).observe($('#game-root'));
-  window.addEventListener('resize', layout);
+  window.addEventListener('resize', () => { holdBar(true); layout(); });
   setInterval(tick, 200);
 }
 

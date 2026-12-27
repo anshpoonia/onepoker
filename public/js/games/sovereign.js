@@ -909,7 +909,7 @@ export function onClick(t) {
     case 'dropsave': ctx.send({ t: 'dropsave' }); break;
     case 'save': ctx.send({ t: 'save' }); break;
     case 'lobby': D.choosing = !D.choosing; break;
-    case 'reset-scores': if (window.confirm('Reset everyone\'s wins?')) ctx.send({ t: 'reset' }); break;
+    case 'reset-scores': ctx.ask('Reset everyone\'s wins?').then((ok) => ok && ctx.send({ t: 'reset' })); break;
     default: return false;
   }
   if (D?.st) render(D.st);

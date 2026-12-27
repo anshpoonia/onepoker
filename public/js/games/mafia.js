@@ -688,7 +688,7 @@ export function onClick(t) {
       if (l?.kind === 'ready') send('ready', { value: t.dataset.v === '1' });
       return true;
     case 'reset-scores':
-      if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' });
+      ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' }));
       return true;
     default:
       return !!t.closest?.('[data-peek]');

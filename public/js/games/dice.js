@@ -34,7 +34,6 @@ const TABLE_HTML = `
     <div class="table dice-table" id="table">
       <div class="rail"></div>
       <div class="felt">
-        <div class="felt-mark">Liar's Dice</div>
         <div class="center dz-center" id="dz-center"></div>
       </div>
       <div id="seats"></div>
@@ -77,7 +76,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, dice: '.cup .die, .die.lg', seats: '#seats .seat' });
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, dice: '.cup .die, .die.lg' });
   $('#dz-pill-fair').addEventListener('click', () => {
     const m = D.st?.match;
     if (m) ctx.toast(`Round ${m.round} dice commitment: ${m.commitment.slice(0, 20)}…`);
@@ -566,7 +565,7 @@ export function layout() {
   const wrap = $('#table-wrap');
   const table = $('#table');
   if (!wrap || !table) return;
-  const { portrait } = fitTable(wrap, table, { reserve: 170 });
+  const { portrait } = fitTable(wrap, table, { reserve: 190 });
   if (portrait !== D.portrait) {
     D.portrait = portrait;
     if (D.st) renderSeats(D.st);
@@ -584,7 +583,7 @@ export function onClick(t) {
     case 'q-': bump(-1); return true;
     case 'back': ctx.send({ t: 'back' }); return true;
     case 'reset-scores':
-      if (confirm('Reset everyone\'s win count to zero?')) ctx.send({ t: 'reset' });
+      ctx.ask('Reset everyone\'s win count to zero?').then((ok) => ok && ctx.send({ t: 'reset' }));
       return true;
     default: return false;
   }

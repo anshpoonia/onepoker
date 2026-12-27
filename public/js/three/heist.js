@@ -4,12 +4,11 @@
 //
 //   sync({ rooms, room, cash, diamond, danger: 0…1, alarm, cracked,
 //          crew: [{ id, text, color, state: 'in' | 'ran' | 'caught' }] })
-import { T, Stage, ease, swing } from './stage.js';
+import { T, Stage, distanceFor, ease, swing } from './stage.js';
 import { Heap, place, shade } from './heap.js';
 import { craft } from './craft.js';
 import { MOODS } from './sky.js';
 import { cone, crate, drum, wall } from './land.js';
-import { distanceFor } from '../lens.js';
 
 const PI = Math.PI;
 const TILT = 1.06;
@@ -18,7 +17,7 @@ const GOLD = 'gold:#d6a94e';
 const WOOD = 'plank:#6a432c';
 const LIT = 'glow:#ffd294';
 const STONE = 'stone:#cdbf9f';
-const MOOD = { ...MOODS.night, power: 2.2, fill: 0.95, env: 0.75, panels: 1, horizon: '#4a3a34', from: [0.4, -0.5, 0.9], fog: ['#0c1020', 1.35, 3], film: { ...MOODS.night.film, exposure: 1.1, glow: 0.12, vignette: 0.62, saturation: 1.08 } };
+const MOOD = { ...MOODS.night, lit: '#fff0d8', shade: '#5a4590', from: [0.4, -0.6, 0.9], paper: ['#0c1030', '#4a3a8c'], print: '#070920' };
 
 // ===================================================================== things to walk past
 const plinth = (h, x, y, up = 26, w = 20) => h.box(x, y, up / 2, w, w, up, STONE).box(x, y, up, w + 5, w + 5, 3, 'stone:#dccfb0').box(x, y, 2, w + 6, w + 6, 4, 'stone:#dccfb0');
@@ -102,7 +101,7 @@ function van(h) {
 export class View extends Stage {
   constructor(host, opts) {
     super(host, { bleed: true, breeze: true, tilt: TILT, mood: MOOD, ...opts });
-    this.stuff = craft({ envMapIntensity: 0.7, glow: 2.3, damp: 0.5 });
+    this.stuff = craft({ glow: 1.7 });
     this.lampLight = new T.PointLight('#ffc88a', 2, 1, 0);
     this.alarmLight = new T.PointLight('#ff2a1c', 0, 1, 0);
     this.scene.add(this.lampLight, this.alarmLight);
@@ -284,7 +283,6 @@ export class View extends Stage {
       const p = t >= 1 ? 0 : (0.5 + 0.5 * Math.sin(t * 74)) * (1 - t ** 5);
       this.alarmLight.intensity = 5.5 * p;
       this.lampLight.intensity = 2 - 1.5 * p;
-      if (this.post) this.post.look.vignette = MOOD.film.vignette + p * 0.2;
     });
     this.ringing = !!on;
   }

@@ -1,36 +1,13 @@
 // The toys of House of Karts: cars, suits, chips, cards and other small things.
 // Everything is made in code; there are no model or image files.
 import { T, paint } from './stage.js';
-import { noiseBlock } from './craft.js';
+import { toon } from './craft.js';
 
-/** A little life in a surface: fibres, grain and wear, worked out from where it is in the world. */
-function worn(m, grain) {
-  if (!grain) return m;
-  m.onBeforeCompile = (s) => {
-    s.uniforms.uNoise = { value: noiseBlock() };
-    s.uniforms.uGrain = { value: new T.Vector3(...grain) }; // how fine, how deep, how much it varies
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <project_vertex>', `#include <project_vertex>
-      { vec4 q = vec4(transformed, 1.);
-        #ifdef USE_INSTANCING
-          q = instanceMatrix * q;
-        #endif
-        vAt = (modelMatrix * q).xyz; }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform highp sampler3D uNoise; uniform vec3 uGrain; varying vec3 vAt; float gFine, gWide;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        gFine = texture(uNoise, vAt * uGrain.x * 8. / 48.).r; gWide = texture(uNoise, vAt * uGrain.x * .9 / 48.).g;
-        diffuseColor.rgb *= 1. + uGrain.z * ((gWide - .5) * 1.5 + (gFine - .5) * .5);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (.82 + .36 * gWide), .04, 1.);')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        { vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); float hh = gFine * uGrain.y, hx = dFdx(hh), hy = dFdy(hh); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
-          normal = normalize(abs(det) * normal - sign(det) * (clamp(hx, -.05, .05) * r1 + clamp(hy, -.05, .05) * r2)); }`);
-  };
-  m.customProgramCacheKey = () => 'worn';
-  return m;
-}
-export const mat = (color, { grain = [0.9, 0.012, 0.16], ...o } = {}) => worn(new T.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, envMapIntensity: 0.6, ...o }), grain);
-export const flat = (color, { grain = [1.3, 0.03, 0.3], ...o } = {}) => worn(new T.MeshStandardMaterial({ color, roughness: 0.94, metalness: 0, envMapIntensity: 0.3, ...o }), grain);
-/** Enamel under a coat of lacquer. */
-export const lacquer = (color, o = {}) => new T.MeshPhysicalMaterial({ color, roughness: 0.34, metalness: 0.25, envMapIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.08, ...o });
+const only = ({ grain, roughness, metalness, envMapIntensity, clearcoat, clearcoatRoughness, transmission, ior, thickness, sheen, sheenRoughness, sheenColor, ...o } = {}) => o; // a comic has no use for these
+export const mat = (color, o) => toon(color, only(o));
+export const flat = mat;
+/** Enamel: the same, with a highlight on it. */
+export const lacquer = (color, o) => toon(color, { ...only(o), shine: 0.8 });
 export const INK = '#2b2523';
 export const IVORY = '#f3eadb';
 export const BRASS = '#c49a55';
@@ -127,7 +104,7 @@ export function chipMaterials() {
     x.strokeStyle = 'rgba(0,0,0,.35)'; x.lineWidth = 2; x.beginPath(); x.arc(m, m, m * 0.5, 0, 7); x.stroke();
     drawSuit(x, 'S', m, m, 34, 'rgba(0,0,0,.4)');
   });
-  const m = (map) => new T.MeshLambertMaterial({ map });
+  const m = (map) => toon('#ffffff', { map });
   return [m(side), m(top), m(top)];
 }
 
@@ -286,14 +263,12 @@ export function makeCar(car, color, robot) {
 
 /** A label that floats above a kart. */
 export function nameTag(text, color) {
-  const map = paint(256, 64, (x, w, h) => {
-    x.font = '600 32px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    const wide = Math.min(w - 8, x.measureText(text).width + 46);
-    x.fillStyle = 'rgba(20,15,15,.62)'; x.beginPath(); x.roundRect((w - wide) / 2, 8, wide, h - 16, 24); x.fill();
-    x.fillStyle = color; x.beginPath(); x.arc((w - wide) / 2 + 20, h / 2, 7, 0, 7); x.fill();
-    x.fillStyle = '#f7efe3'; x.fillText(text, w / 2 + 9, h / 2 + 1, w - 60);
+  const map = paint(512, 128, (x, w, h) => {
+    x.font = 'italic 900 76px "Avenir Next Condensed", "Arial Narrow", Impact, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    x.strokeStyle = '#140d18'; x.lineWidth = 20; x.strokeText(text, w / 2, h / 2, w - 40);
+    x.fillStyle = color; x.fillText(text, w / 2, h / 2, w - 40);
   });
-  const s = new T.Sprite(new T.SpriteMaterial({ map, transparent: true, depthWrite: false }));
+  const s = new T.Sprite(new T.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false }));
   s.scale.set(4, 1, 1);
   return s;
 }

@@ -41,8 +41,13 @@
         <p class="tagline">Game night with your friends, right in the browser.</p>
       </header>
 
-      <div class="hero" id="hero" aria-hidden="true">
-        <div class="brand-mark"><i></i><i></i><i></i></div>
+      <div class="hero" id="hero" role="group" aria-label="Turn the table to pick a game">
+        <div class="hero-flat" id="hero-flat" aria-hidden="true"></div>
+        <div class="hero-turn">
+          <button type="button" class="round-btn" data-act="spin" data-d="-1" aria-label="Previous game"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <span>Drag, scroll or tap</span>
+          <button type="button" class="round-btn" data-act="spin" data-d="1" aria-label="Next game"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+        </div>
       </div>
 
       <section class="panel host-panel">
@@ -164,6 +169,7 @@
   </section>
 
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true"></div>
+  <div id="ask" class="modal ask hidden"></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <div id="conn" class="conn hidden"><span class="spinner"></span><span id="conn-text">Reconnecting…</span></div>
 </body>

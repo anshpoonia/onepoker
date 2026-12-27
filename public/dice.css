@@ -2,88 +2,77 @@
    Liar's Dice — table, cups, bid picker, reveal
    ===================================================================== */
 :root {
-  --d-seat: 17px;
-  --d-me: 26px;
-  --d-big: 52px;
+  --d-seat: 22px;
+  --d-me: 44px;
+  --d-big: 60px;
 }
 
 /* ------------------------------------------------------------ table */
-.table.dice-table .felt-mark { top: 80%; }
-.table.dice-table.portrait .felt-mark { display: none; }
-.dz-center { gap: 8px; color: var(--soft); text-align: center; }
+.table:not(.portrait) .dz-center:not(:has(.lobby-box)) { top: 53%; }
+.dz-center { gap: 8px; color: var(--bright); text-align: center; }
 .table.dice-table.portrait .dz-center { width: 92%; }
-.dz-center .big { font-size: 18px; font-weight: 700; color: var(--bright); text-shadow: 0 2px 8px rgba(0,0,0,.45); }
+.dz-center .big { font: italic 900 26px/1.05 var(--serif); text-transform: uppercase; color: var(--bright); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
 .dz-center .big b { color: var(--gold); }
-.dz-center .sub { color: rgba(255,255,255,.75); font-size: 13.5px; }
-.dz-center .sub b { color: var(--bright); }
-.dz-rules { font-size: 12.5px !important; }
+.dz-center > .sub { color: var(--bright); font-size: 14.5px; font-weight: 700; }
+.dz-center .sub b { color: var(--gold); }
+.dz-rules { background: var(--panel); border: 2.5px solid var(--ink); border-radius: 7px; padding: 2px 10px; font-size: 13px !important; }
 
-.bid-big {
-  display: flex; align-items: center; gap: 10px; color: var(--bright); font-weight: 700; line-height: 1;
-  font-size: calc(var(--d-big) * .95); text-shadow: 0 3px 12px rgba(0,0,0,.45); animation: bidPop .35s cubic-bezier(.2,1.4,.4,1) both;
-}
-.bid-big .x, .tally .x { opacity: .55; font-size: .6em; }
-.bid-trail { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center; font-size: 12px; color: rgba(255,255,255,.65); }
-.bid-trail .arrow { opacity: .45; }
-.bid-trail .mini-bid .die { --d: 12px; }
-.odds-line { font-size: 12.5px; color: rgba(255,255,255,.72); }
+.bid-big { display: flex; align-items: center; gap: 12px; color: var(--bright); line-height: 1; font: 900 calc(var(--d-big) * 1.15)/1 var(--serif); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; animation: bidPop .24s cubic-bezier(.2,1.4,.4,1) both; }
+.bid-big .x, .tally .x { font-size: .55em; }
+.bid-trail { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: center; font-size: 13.5px; font-weight: 800; color: var(--bright); background: rgb(var(--ink-rgb) / .3); border-radius: 7px; padding: 3px 9px; }
+.bid-trail .mini-bid .die { --d: 16px; }
+.odds-line { font-size: 13.5px; font-weight: 700; color: var(--bright); }
 .odds-line b { color: var(--gold); }
 
-.tally { display: flex; align-items: center; gap: 8px; font-size: calc(var(--d-big) * .8); font-weight: 700; color: var(--bright); line-height: 1; font-variant-numeric: tabular-nums; }
+.tally { display: flex; align-items: center; gap: 10px; font: 900 calc(var(--d-big) * 1)/1 var(--serif); color: var(--bright); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; font-variant-numeric: tabular-nums; }
 .tally .die.lg { --d: calc(var(--d-big) * .8); }
-.tally small { font-size: 11px; font-weight: 600; color: rgba(255,255,255,.6); max-width: 60px; line-height: 1.2; text-align: left; }
+.tally small { font: 700 12.5px/1.2 system-ui, sans-serif; -webkit-text-stroke: 0; color: var(--bright); max-width: 66px; text-align: left; }
 
 /* ------------------------------------------------------------ seats */
-.dseat .cup {
-  display: flex; gap: 3px; justify-content: center; align-items: center; flex-wrap: wrap; position: relative; z-index: 1;
-  max-width: calc(var(--seat-w) + 6px); min-height: calc(var(--d-seat) + 2px); margin-bottom: -4px; perspective: 400px;
-}
+.dseat.me { width: max-content; }
+.dseat .cup { display: flex; gap: 4px; justify-content: center; align-items: center; flex-wrap: wrap; position: relative; z-index: 1; max-width: calc(var(--seat-w) + 6px); min-height: calc(var(--d-seat) + 2px); margin-bottom: 4px; }
 .dseat .cup .die { --d: var(--d-seat); }
-.dseat .cup.many .die { --d: calc(var(--d-seat) * .82); }
-.dseat.me .cup { gap: 4px; min-height: calc(var(--d-me) + 2px); margin-bottom: -2px; max-width: none; width: max-content; }
+.dseat .cup.many .die { --d: calc(var(--d-seat) * .84); }
+.dseat.me .cup { gap: 7px; min-height: calc(var(--d-me) + 2px); margin-bottom: 9px; max-width: none; width: max-content; }
 .dseat.me .cup .die { --d: var(--d-me); }
-.dseat.me .cup.many .die { --d: calc(var(--d-me) * .78); }
-.dseat .tag .mini-bid .die { --d: 12px; }
-.tag.bid { background: var(--bad-soft); color: var(--bad); border-color: var(--bad-line); text-transform: none; letter-spacing: 0; }
-.tag.bid.current { background: var(--gold-soft); color: var(--gold); border-color: var(--gold-line); }
+.dseat.me .cup.many .die { --d: calc(var(--d-me) * .84); }
+.dseat .pod { width: var(--seat-w); }
+.dseat .tag .mini-bid .die { --d: 15px; box-shadow: none; }
+.tag.bid { background: var(--panel3); color: var(--bright); font-style: normal; }
+.tag.bid.current { background: var(--gold); color: var(--on-gold); }
 
 /* ------------------------------------------------------------ dock: bid picker */
-.bidder { display: flex; gap: 10px 14px; justify-content: center; align-items: center; flex-wrap: wrap; animation: slideUp .18s ease; }
-.faces { display: flex; gap: 6px; }
+.bidder { justify-self: center; display: flex; gap: 10px 16px; justify-content: center; align-items: center; flex-wrap: wrap; background: var(--panel); border: 2.5px solid var(--ink); border-radius: 14px; box-shadow: 3px 4px 0 var(--ink); padding: 11px 15px 10px; animation: slideUp .16s ease; }
+.faces { display: flex; gap: 8px; }
 .face-btn {
-  position: relative; display: grid; justify-items: center; gap: 3px; padding: 7px 7px 4px; border-radius: 12px;
-  background: var(--panel2); border: 1px solid var(--line2); cursor: pointer; color: var(--muted); font: inherit;
-  transition: border-color .15s, background .15s, transform .08s, opacity .15s; touch-action: manipulation;
+  position: relative; display: grid; justify-items: center; gap: 4px; padding: 7px 8px 4px; border-radius: 11px;
+  background: var(--panel3); border: 2.5px solid var(--ink); box-shadow: 0 3px 0 var(--ink); cursor: pointer; color: var(--soft); font: inherit; touch-action: manipulation;
 }
-.face-btn:hover:not(:disabled) { border-color: var(--line3); }
-.face-btn:active:not(:disabled) { transform: scale(.96); }
-.face-btn .die { --d: 30px; }
-.face-btn small { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.face-btn.on { border-color: var(--gold2); background: var(--gold-soft); color: var(--gold); box-shadow: 0 0 0 3px rgb(var(--gold-rgb) / .18); }
-.face-btn:disabled { opacity: .32; cursor: not-allowed; }
-.face-btn .have {
-  position: absolute; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; font-style: normal;
-  background: var(--green); color: var(--on-good); font-size: 11px; font-weight: 700; display: grid; place-items: center;
-}
-.qty { display: flex; align-items: center; gap: 6px; }
-.qty-btn { width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; border-radius: 12px; }
-.qty-val { min-width: 62px; display: grid; justify-items: center; line-height: 1.1; }
-.qty-val b { font-size: 28px; font-variant-numeric: tabular-nums; }
-.qty-val small { font-size: 11px; color: var(--muted); min-height: 13px; white-space: nowrap; }
-.actions .btn .die.xs { --d: 18px; margin: -4px 0 -2px 2px; }
+.face-btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.face-btn .die { --d: 34px; }
+.face-btn small { font-size: 12.5px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.face-btn.on { background: var(--gold); color: var(--on-gold); }
+.face-btn:disabled { opacity: .4; cursor: not-allowed; }
+.face-btn .have { position: absolute; top: -10px; right: -9px; min-width: 21px; height: 21px; padding: 0 4px; border-radius: 11px; border: 2px solid var(--ink); font-style: normal; background: var(--green); color: var(--on-good); font-size: 12px; font-weight: 850; display: grid; place-items: center; }
+.qty { display: flex; align-items: center; gap: 8px; }
+.qty-btn { width: 46px; height: 46px; padding: 0; font-size: 24px; line-height: 1; border-radius: 12px; }
+.qty-val { min-width: 74px; display: grid; justify-items: center; line-height: 1; }
+.qty-val b { font: 900 38px/1 var(--serif); font-variant-numeric: tabular-nums; }
+.qty-val small { font-size: 12.5px; font-weight: 700; color: var(--gold); min-height: 15px; white-space: nowrap; }
+.actions .btn .die.xs { --d: 20px; margin: -4px 0 -2px 2px; }
 
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 720px) {
-  :root { --d-seat: 15px; --d-me: 21px; --d-big: 38px; }
+  :root { --d-seat: 17px; --d-me: 34px; --d-big: 44px; }
+  .bidder { padding: 9px 8px 8px; gap: 8px 12px; }
   .face-btn { padding: 6px 5px 3px; }
-  .face-btn .die { --d: 25px; }
-  .faces { gap: 5px; }
-  .qty-btn { width: 40px; height: 40px; }
+  .face-btn .die { --d: 29px; }
+  .faces { gap: 7px; }
+  .qty-btn { width: 42px; height: 42px; }
   .tally small { display: none; }
 }
 @media (max-width: 380px) {
-  :root { --d-seat: 13px; --d-me: 18px; }
-  .face-btn .die { --d: 22px; }
+  :root { --d-seat: 15px; --d-me: 28px; }
+  .face-btn .die { --d: 25px; } .faces { gap: 5px; }
 }
-/* a real die stands taller than a drawn one */
-.leaning .tally { margin-top: 14px; }
+@media (max-height: 460px) and (min-width: 600px) { :root { --d-me: 30px; --d-big: 40px; --d-seat: 17px; } .bidder { padding: 6px 12px; } .face-btn .die { --d: 25px; } }

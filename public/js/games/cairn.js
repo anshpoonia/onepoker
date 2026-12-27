@@ -27,7 +27,7 @@ export const meta = {
     { key: 'robots', label: 'Robots', type: 'select', def: 0, options: [0, 1, 2, 3].map((n) => [n, n ? plural(n, 'robot') : 'None']) },
     { key: 'skill', label: 'Robot skill', type: 'select', def: 1, options: [[0, 'Gentle'], [1, 'Fair'], [2, 'Sharp']] },
     { key: 'turn_seconds', label: 'Time per move', type: 'select', def: 120, options: [[60, '1 min'], [120, '2 min'], [240, '4 min'], [0, 'No limit']] },
-    { key: 'stair', label: 'The stair', type: 'select', def: 0, options: [[0, 'Whichever turns up'], ...Object.values(R.STAIRS).map((s, i) => [i + 1, s.name])] },
+    { key: 'stair', label: 'The stair', type: 'select', def: 0, options: [[0, 'Surprise us'], ...Object.values(R.STAIRS).map((s, i) => [i + 1, s.name])] },
   ],
   validate() { return null; },
 };
@@ -67,7 +67,7 @@ export function mount(c) {
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = '<span class="pill" id="fa-pill"></span><span class="pill subtle" id="fa-pill2"></span>';
   const city = $('#fa-city');
-  D.lens = new Lens(city, $('#fa-world'), { box: BOX, tilt: 36, most: 2.4, depth: true, first: firstView, room: () => ({ top: Math.min(76, city.clientHeight * 0.13), bottom: 4, left: 4, right: 4 }), change: () => syncFx() });
+  D.lens = new Lens(city, $('#fa-world'), { box: BOX, most: 2.4, first: firstView, room: () => ({ top: Math.min(76, city.clientHeight * 0.13), bottom: 4, left: 4, right: 4 }), change: () => syncFx() });
   $('#fa-file').addEventListener('change', (e) => onFile(e.target));
   D.fx = open3D(city, 'cairn', {});
   D.size = new ResizeObserver(() => layout());
@@ -111,7 +111,7 @@ function firstView(all, lens) {
   if (all.k >= 0.6) return all;
   const { w, h } = lens.size;
   const k = 0.8;
-  const q = lens.under(w / 2, h / 2);
+  const q = { x: w / 2, y: h / 2 };
   return lens.settle({ k, x: q.x - BOX.w * k * 0.32, y: q.y - BOX.h * k * 0.42 });
 }
 /** Bring a place into view if it's off screen (phones). */
@@ -290,7 +290,7 @@ function syncFx() {
     for (const p of m.players) p.scouts.forEach((d, i) => { if (d) { seen[d] = (seen[d] || 0) + 1; scouts.push({ key: `${p.id}-${i}`, site: d, n: seen[d], banner: p.banner }); } });
   }
   D.fx.sync({
-    view: D.lens.view, tilt: D.lens.tilt, distance: D.lens.distance, day: m?.day || 1, scouts, colours: COLOUR, last: m?.last, seq: m?.seq,
+    view: D.lens.view, day: m?.day || 1, scouts, colours: COLOUR, last: m?.last, seq: m?.seq,
     sites: SITES.map((id) => ({ id, tile: isCamp(id) ? id : m?.spots[id].tile || '?', warden: m?.spots[id]?.warden || null })),
     sel: D.sel?.t === 'site' ? D.sel.k : null,
   });
@@ -728,20 +728,20 @@ export function onClick(t) {
     case 'skip': case 'undo': case 'done': send(g); return true;
     case 'finish': {
       const idle = mine(st).scouts.filter((d) => !d).length;
-      if (idle && l.trek && Object.values(l.trek).some((r) => r.pay) && !confirm(`Finish for the day? ${idle === 1 ? 'One scout hasn\'t' : 'Your scouts haven\'t'} been out yet.`)) return true;
-      send('finish');
+      const sure = idle && l.trek && Object.values(l.trek).some((r) => r.pay) ? ctx.ask(`Finish for the day? ${idle === 1 ? 'One scout hasn\'t' : 'Your scouts haven\'t'} been out yet.`, 'Finish the day') : Promise.resolve(true);
+      sure.then((ok) => ok && D && send('finish'));
       return true;
     }
     case 'banner': ctx.send({ t: 'banner', banner: st.room.picks?.[st.me] === k ? null : k }); return true;
     case 'bots': ctx.send({ t: 'settings', settings: { robots: clamp(st.room.settings.robots + Number(t.dataset.d), 0, 4 - st.players.length) } }); return true;
-    case 'takeover': { const p = row(t.dataset.p); if (confirm(`Lead the ${R.BANNERS[p.banner]} Company for the rest of the game?`)) ctx.send({ t: 'takeover', seat: p.id }); return true; }
+    case 'takeover': { const p = row(t.dataset.p); ctx.ask(`Lead the ${R.BANNERS[p.banner]} Company for the rest of the game?`).then((ok) => ok && ctx.send({ t: 'takeover', seat: p.id })); return true; }
     case 'claim': ctx.send({ t: 'claim', seat: st.room.save?.claims[t.dataset.p] === st.me ? null : t.dataset.p }); return true;
     case 'dropsave': ctx.send({ t: 'dropsave' }); return true;
     case 'load': $('#fa-file').click(); return true;
     case 'save': ctx.send({ t: 'save' }); return true;
     case 'back': ctx.send({ t: 'back' }); return true;
     case 'auto': storage.set('felt.cairn.auto', t.checked); return true;
-    case 'reset-scores': if (confirm('Reset everyone\'s wins to zero?')) ctx.send({ t: 'reset' }); return true;
+    case 'reset-scores': ctx.ask('Reset everyone\'s wins to zero?').then((ok) => ok && ctx.send({ t: 'reset' })); return true;
     default: return false;
   }
   repaint();
@@ -790,7 +790,7 @@ export function layout(quiet = false) {
   const [W, H] = [$('#fa-main').clientWidth, $('#fa-main').clientHeight];
   if (W < 40 || H < 40) return;
   // all at once if there's room; the city with one panel beside it; or one thing at a time
-  const mode = !D.st || !live() ? 'tabs' : W >= 1000 && H >= 560 ? 'all' : W >= 860 && H >= 300 ? 'side' : 'tabs';
+  const mode = !D.st || !live() ? 'tabs' : W >= 1000 && H >= 800 ? 'all' : W >= 860 && H >= 300 ? 'side' : 'tabs';
   if (mode !== D.mode) { D.mode = mode; wrap.dataset.mode = mode; if (D.st) renderTabs(D.st); }
   D.lens.layout();
   const s = $('#fa-stair');
