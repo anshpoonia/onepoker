@@ -234,7 +234,8 @@ label.check input:checked::after { content: ""; width: 5px; height: 10px; border
 @media (hover: hover) { .game-card:hover { background: var(--panel3); color: var(--text); } }
 .game-card:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 .game-card.on { color: var(--on-gold); background: var(--gold); transform: translateY(-4px); box-shadow: 0 8px 0 var(--ink); }
-@media (min-width: 1100px) { .game-picker { gap: 7px; } .game-card { flex: 1 1 auto; min-width: 66px; max-width: 124px; padding-inline: 6px; } }
+@media (min-width: 1100px) { .game-picker { gap: 7px; } .game-card { flex: 1 0 auto; min-width: 0; max-width: 124px; padding-inline: 6px; } } /* never narrower than its name */
+@media (min-width: 1100px) and (max-width: 1360px) { .game-picker { gap: 5px; } }
 .gc-icon { font-size: 27px; line-height: 1; }
 .gc-title { font-weight: 750; font-size: clamp(11.5px, .87vw, 13px); white-space: nowrap; }
 .code-input { text-transform: uppercase; letter-spacing: .4em; font-size: 26px !important; font-weight: 800 !important; text-align: center; }

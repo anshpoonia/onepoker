@@ -1,4 +1,4 @@
-# 🎖️🏎️♠🂡👑🏙️🎲🃏🔪✏️🚨 Felt — game night with friends
+# 🎖️🏎️♠🂡👑🏙️🎲🃏🔪✏️🚨💥 Felt — game night with friends
 
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
@@ -58,6 +58,13 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 - **Inkling**: one person draws a secret word, everyone races to guess it. Live drawing
   with brush, fill bucket, eraser and undo; faster guesses score more; hard words are
   worth more; add your own inside-joke words. **[How to play Inkling →](docs/inkling.md)**
+- **Kabom**: a memory game with shouting. Four face-down cards each, and you only ever see
+  two, once. Swap your way to the lowest total, shout MATCH and MINE on anyone's turn, and
+  call KABOM when you think you're lowest. 2–10 players.
+  **[How to play Kabom →](docs/kabom.md)**
+- **Sâm** (Sâm Lốc): Vietnam's ten-card shedding game for 2–5 players. Beat the table or
+  pass, chop a 2 with four of a kind, block a player on their last card, or declare Sâm
+  and dare anyone to beat you once. **[How to play Sâm →](docs/sam.md)**
 - **Liar's Dice**: everyone hides dice under a cup and bids on what's on the whole
   table. Call "Liar!" or "Spot on!", lose dice, last cup standing wins. Wild 1s,
   an odds helper, and a running scoreboard across games.
@@ -443,6 +450,37 @@ Full guide: **[docs/inkling.md](docs/inkling.md)**.
 
 **Keys (while drawing):** `B` brush · `F` fill · `E` eraser · `Z` undo · `1`–`5` or `[` `]` size.
 
+### Kabom
+
+Full guide: **[docs/kabom.md](docs/kabom.md)**.
+
+- **Your turn:** draw, then swap the card in for one of yours or discard it. Action cards
+  (Peek, Swap, Peek & Swap) work only on the turn you draw them.
+- **Any time:** MATCH a card with the top of the pile (yours or anyone's), or call MINE to
+  take the top card. First shout wins; a wrong MATCH costs a penalty card; being too slow
+  costs nothing. Shouts never touch the clock of whoever's turn it is.
+- **KABOM:** your cards freeze, everyone else gets one more turn, then all cards flip.
+  Lowest total wins the round, and the lowest score after all rounds wins the game.
+- Every shuffle, including reshuffles, is sealed before anyone draws and checked at the end.
+
+**Keys:** `1`–`9` pick your card · `D` draw · `S` swap in · `X` discard · `U` use ·
+`L` look · `E` skip/done · `G` hand over · `M` match · `N` mine · `K` KABOM · `Esc` clear.
+
+### Sâm
+
+Full guide: **[docs/sam.md](docs/sam.md)**.
+
+- 3 is low and 2 is high; suits don't matter. Play singles, pairs, triples, fours or runs,
+  each beaten only by a higher one of the same size. Pass and you're out until the table clears.
+- **Declare Sâm** before the first card: play all ten without being beaten once and
+  everyone pays you 20; get beaten and you pay everyone 20.
+- The server lists every legal play, so the **Hint** button steps through them and a card
+  that can't be used is dimmed.
+- Host options for the rules that vary from table to table: going out on a 2, blocking the
+  last card, instant wins, and A-2-3 runs.
+
+**Keys:** `Enter` play · `P` pass · `H` hint · `S`/`N` declare Sâm or not · `Esc` clear.
+
 ### Liar's Dice
 
 - Everyone starts with the same number of dice (5 by default) and rolls in secret.
@@ -510,6 +548,7 @@ felt/                  the shared platform, game-agnostic
   room.py              BaseRoom: seats, host, presence, chat, timers, log, saving
   match_room.py        MatchRoom: turn clock, away players, reveals, scoreboard
   phase_room.py        PhaseRoom: phase clock for games where everyone acts at once, whispers
+  ready_room.py        ReadyRoom: a MatchRoom whose pauses end early once everyone is ready
   chip_room.py         ChipRoom: chip ledger, grants, rebuys, cash-outs, standings
   cards.py             decks and CSPRNG shuffles
   fairness.py          salted SHA-256 commitments for cards and dice
@@ -531,9 +570,11 @@ games/
   tycoon/              the India board & cards, the property engine (classic and company-share rules), test robot, TycoonRoom (auction clock)
   dice/                Liar's Dice match engine, DiceRoom
   bluff/               Bluff game engine, BluffRoom
+  kabom/               Kabom engine (turns, out-of-turn shouts, peeks and swaps), KabomRoom
+  sam/                 Sâm engine (combinations, chops, declaring, the bill), SamRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (karts, soot, cairn, colossus, marshal, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
+  js/games/            one module per game (karts, soot, cairn, colossus, marshal, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, kabom, sam, dice, bluff) + registry
   js/games/sovereign/  its 3D sky (scene, shaders), 2D fallback, icons, and a mirror of the server's sky maths
   js/karts/            House of Karts without the drawing: tracks, driving, robots, races; plus its controls, HUD and flat view
   js/soot/             Soot without the 3D: the generated tables, where everything stands, every picture
@@ -548,7 +589,7 @@ public/                the web client (no build step)
                        The views: mirror and kit (card tables), soot, cairn, colossus, marshal, tycoon, village (Mafia), heist (Getaway), desk and pencil (Inkling), karts, shelf (home page)
   js/vendor/three/     Three.js r180 (MIT licence, included), loaded after the page is already usable
 tests/                 unit, fuzz, chaos and end-to-end tests
-docs/                  how-to-play guides to share with friends (House of Karts, Soot, Cairn, Colossus, Marshal, Sovereign, Tycoon, Mafia, Getaway, Inkling)
+docs/                  how-to-play guides to share with friends (House of Karts, Soot, Cairn, Colossus, Marshal, Sovereign, Tycoon, Mafia, Getaway, Inkling, Kabom, Sâm)
 ```
 
 ### Adding a game
@@ -558,7 +599,8 @@ docs/                  how-to-play guides to share with friends (House of Karts,
    `cmd_<move>` handlers, and the turn clock, away players, reveals, scoreboard and
    saving come with it (see `games/dice` and `games/bluff`, each about 100 lines). Seats
    with no player behind them are moved by the engine's `auto_move()`, which is how
-   Bridge's robots work. Games where everyone acts at once subclass `PhaseRoom` instead:
+   Bridge's robots work. If a pause should end as soon as everyone is ready, subclass
+   `ReadyRoom` (Kabom and Sâm). Games where everyone acts at once subclass `PhaseRoom` instead:
    timed phases that end early once everyone is done, plus private "whisper" log entries
    (Mafia, Inkling and Getaway). Live data that shouldn't be in every snapshot (Inkling's
    drawing) goes out as room events, which can target specific players. Real-time games

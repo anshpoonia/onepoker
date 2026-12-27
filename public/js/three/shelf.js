@@ -13,9 +13,9 @@ import { seeded } from '../soot/map.js';
 
 const PI = Math.PI;
 const R = 118; // how big a scene is
-let ORDER = ['karts', 'soot', 'cairn', 'colossus', 'marshal', 'sovereign', 'poker', 'tycoon', 'blackjack', 'bridge', 'mafia', 'getaway', 'inkling', 'dice', 'bluff'];
+let ORDER = ['karts', 'soot', 'cairn', 'colossus', 'marshal', 'sovereign', 'poker', 'tycoon', 'blackjack', 'bridge', 'mafia', 'getaway', 'inkling', 'kabom', 'sam', 'dice', 'bluff'];
 const RING = 660;
-const FELT = { poker: 'cloth:#5e2833', blackjack: 'cloth:#2a5a47', bridge: 'cloth:#34536a', dice: 'cloth:#5a3a2b', bluff: 'cloth:#4a3c60' };
+const FELT = { poker: 'cloth:#5e2833', blackjack: 'cloth:#2a5a47', bridge: 'cloth:#34536a', dice: 'cloth:#5a3a2b', bluff: 'cloth:#4a3c60', kabom: 'cloth:#1f6b74', sam: 'cloth:#8f3327' };
 
 const disc = (h, r, z0, z1, c, n = 72, r2 = r) => h.rod([0, 0, z0], [0, 0, z1], r, r2, c, n);
 const ringOf = (h, r, thick, z, c, n = 96, x = 0, y = 0) => h.add(new T.TorusGeometry(r, thick, 8, n), c, place(x, y, z, [0, 0, 0]));
@@ -169,6 +169,31 @@ const SCENES = {
     h.put(new Heap().rod([-46, 0, 0], [34, 0, 0], 7, 7, 'lacquer:#e0a83a', 6).rod([34, 0, 0], [48, 0, 0], 7, 1.8, 'plank:#e6cba0', 12).rod([48, 0, 0], [53, 0, 0], 1.8, 0.2, 'coal:#2b2523', 10).rod([-54, 0, 0], [-46, 0, 0], 7, 7, 'metal:#c9c5c0', 14).rod([-63, 0, 0], [-54, 0, 0], 6.4, 6.8, 'plain:#d98a86', 14), place(10, -66, 7, [0.3, 0, 0.22]));
     [['#c4473f', -74, -28], ['#3f7fa8', -52, -44], ['#e0a83a', -84, -54], ['#5f8f55', 74, -34], ['#8a5aa8', 90, -10]].forEach(([c, x, y]) => { h.rod([x, y, 0], [x, y, 15], 10, 10.5, 'glass:#dfe6e4', 20).rod([x, y, 1], [x, y, 12], 9.4, 9.8, `lacquer:${c}`, 20).rod([x, y, 0.5], [x, y, 0.9], 15 + rnd() * 5, 15, `lacquer:${c}`, 18); });
     h.rod([-74, -28, 10], [-62, -6, 40], 1.2, 1, 'plank:#7a5337', 8).ball(-74.6, -29, 9, 2.6, 'lacquer:#c4473f');
+  },
+  kabom(h, { add, kit }) {
+    disc(h, R, -1, 0.5, FELT.kabom); ringOf(h, 108, 0.7, 0.6, 'gold:#c9a055');
+    // a comic burst on the cloth, four cards round it (one just turned over) and the bomb in the middle
+    const star = (r0, r1, z, c) => { for (let i = 0; i < 14; i++) { const [a, b, d] = [i, i + 0.5, i + 1].map((k) => (k / 14) * PI * 2); h.tri([Math.cos(a) * r0, Math.sin(a) * r0, z], [Math.cos(b) * r1 * (i % 2 ? 1 : 0.84), Math.sin(b) * r1 * (i % 2 ? 1 : 0.84), z], [Math.cos(d) * r0, Math.sin(d) * r0, z], c); h.tri([0, 0, z], [Math.cos(a) * r0, Math.sin(a) * r0, z], [Math.cos(d) * r0, Math.sin(d) * r0, z], c); } };
+    star(66, 103, 0.9, 'plain:#e8402f'); star(46, 76, 1.2, 'plain:#ffc22e');
+    const face = paint(200, 280, (x, W, H) => { x.fillStyle = '#ffc84a'; x.fillRect(0, 0, W, H); x.strokeStyle = '#1b1210'; x.lineWidth = 12; x.strokeRect(6, 6, W - 12, H - 12); x.fillStyle = '#1b1210'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillRect(34, H / 2 - 9, 46, 20); x.font = '900 190px "Avenir Next Condensed", "Arial Narrow", Impact, sans-serif'; x.fillText('1', W / 2 + 28, H / 2 + 8); });
+    for (const [x, y, t] of [[-46, 40, 0.12], [46, 42, -0.1], [-48, -42, -0.08]]) { const c = kit.cardBack(50, 70); c.position.set(x, y, 2); c.rotation.z = t; add(c); }
+    const up = new T.Mesh(new T.BoxGeometry(50, 70, 1.4), [0, 1, 2, 3, 4, 5].map((i) => (i === 4 ? toon('#ffffff', { map: face }) : toon('#fff6e0'))));
+    up.position.set(48, -42, 2.2); up.rotation.z = 0.14; up.castShadow = up.receiveShadow = true; add(up);
+    h.ball(0, 2, 27, 25, 'coal:#2b2633', undefined, undefined, 3).rod([8, 0, 48], [12, 0, 57], 8, 8, 'metal:#8d8992', 18);
+    h.rod([12, 0, 57], [18, -2, 68], 1.7, 1.7, 'cloth:#e6cba0', 8).rod([18, -2, 68], [28, -4, 73], 1.7, 1.7, 'cloth:#e6cba0', 8).ball(31, -4, 75, 5.5, 'fire:#ffb03a', undefined, undefined, 1).ball(31, -4, 75, 3, 'glow:#fff3c0', undefined, undefined, 1);
+    return { smoke: [[31, -4, 80]] };
+  },
+  sam(h, { add, card }) {
+    disc(h, R, -1, 0.5, FELT.sam); ringOf(h, 108, 0.7, 0.6, 'gold:#c9a055');
+    // a ten-card run spread in front of a palm-leaf hat, with two lanterns and tea
+    ['3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q'].forEach((r, i) => { const a = (i - 4.5) * 0.105; card(r, ['S', 'H', 'C', 'D'][i % 4], Math.sin(a) * 158, -188 + Math.cos(a) * 158 - 14, 1 + i * 0.7, -a, 40); });
+    h.rod([0, 38, 1], [0, 38, 44], 54, 0.6, 'plank:#ecd09a', 40); for (const k of [0.16, 0.34, 0.52, 0.7]) h.add(new T.TorusGeometry(54 * (1 - k) + 0.4, 0.9, 6, 48), 'plank:#c79b62', place(0, 38, 1 + 43 * k, [0, 0, 0]));
+    h.add(new T.TorusGeometry(54, 1.6, 8, 56), 'plank:#b98a50', place(0, 38, 1.8, [0, 0, 0]));
+    h.both((t) => {
+      h.rod([t * 86, 34, 0], [t * 86, 34, 92], 1.8, 1.5, 'plank:#7a5337', 8).rod([t * 87, 34, 90], [t * 66, 34, 90], 1.4, 1.2, 'plank:#7a5337', 8).rod([t * 68, 34, 90], [t * 68, 34, 78], 0.6, 0.6, 'coal:#2b2523', 6);
+      h.ball(t * 68, 34, 64, 14, 'glow:#ff5a3a', [1, 1, 0.86], undefined, 3).rod([t * 68, 34, 75], [t * 68, 34, 79], 6, 6, 'gold:#d9b25a', 16).rod([t * 68, 34, 49], [t * 68, 34, 53], 6, 6, 'gold:#d9b25a', 16).rod([t * 68, 34, 49], [t * 68, 34, 38], 1.6, 0.8, 'cloth:#e8b83a', 8);
+    });
+    for (const [x, y] of [[-88, -18], [88, -22]]) h.rod([x, y, 0.5], [x, y, 11], 7, 9.5, 'glass:#f4efe2', 24).rod([x, y, 9], [x, y, 9.6], 8.6, 8.6, 'plain:#9a5a24', 24);
   },
   dice(h, { add, kit }) {
     disc(h, R, -1, 0.5, FELT.dice); ringOf(h, 108, 0.7, 0.6, 'gold:#c9a055');

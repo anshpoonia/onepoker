@@ -411,6 +411,73 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIsNone(p["cards"])
         self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
 
+    async def new_table(self, game, guests, **settings):
+        host = await self.client()
+        await host.send(t="create", game=game, name="Host", settings=settings)
+        await host.wait(lambda c: c.joined and c.state)
+        everyone = [host]
+        for i in range(guests):
+            c = await self.client()
+            await c.send(t="join", room=host.joined["room"], name=f"Guest{i}")
+            await c.wait(lambda c: c.joined and c.state)
+            everyone.append(c)
+        await host.wait(lambda c: len(c.state["players"]) == guests + 1)
+        await host.send(t="start")
+        for c in everyone:
+            await c.wait(lambda cc: cc.state["match"] is not None)
+        return everyone
+
+    async def test_sam_over_the_wire(self):
+        everyone = await self.new_table("sam", 2, turn_seconds=0, instant=False)
+        for c in everyone:
+            await c.send(t="declare", sam=False, round=c.state["match"]["round"])
+        for c in everyone:
+            await c.wait(lambda cc: cc.state["match"]["phase"] == "play")
+        for _ in range(12):
+            actor = next(c for c in everyone if c.state.get("legal"))
+            legal = actor.state["legal"]
+            stamp = {"seq": legal["seq"], "round": legal["round"]}
+            if legal["plays"]:
+                await actor.send(t="play", cards=legal["plays"][0], **stamp)
+            else:
+                await actor.send(t="pass", **stamp)
+            for c in everyone:
+                await c.wait(lambda cc, s=legal["seq"]: cc.state["match"]["seq"] > s)
+            if everyone[0].state["match"]["phase"] != "play":
+                break
+        for c in everyone:
+            for msg in c.msgs:
+                if msg["t"] == "state" and msg.get("match") and msg["match"]["phase"] in ("declare", "play"):
+                    self.assertTrue(all(p["cards"] is None for p in msg["match"]["players"] if p["id"] != c.joined["pid"]))
+        self.assertTrue(all(not c.errors() for c in everyone), [c.errors() for c in everyone])
+
+    async def test_kabom_over_the_wire(self):
+        everyone = await self.new_table("kabom", 2, turn_seconds=0)
+        for c in everyone:
+            self.assertEqual({s["owner"] for s in c.state["match"]["shown"]}, {c.joined["pid"]})
+            await c.send(t="ready", round=1)
+        for c in everyone:
+            await c.wait(lambda cc: cc.state["match"]["phase"] == "turn")
+        actor = next(c for c in everyone if c.state["legal"]["do"])
+        others = [c for c in everyone if c is not actor]
+        stamp = {k: actor.state["legal"][k] for k in ("seq", "round")}
+        await actor.send(t="draw", **stamp)
+        await actor.wait(lambda c: c.state["match"]["drawn"] is not None)
+        await others[0].wait(lambda c: c.state["match"]["holding"])
+        self.assertIsNone(others[0].state["match"]["drawn"])
+        await actor.send(t="discard", seq=actor.state["legal"]["seq"], round=1)
+        for c in everyone:
+            await c.wait(lambda cc: cc.state["match"]["top"])
+        # both of the others want the same card: one gets it, the other is only told they were slow
+        top = others[0].state["match"]["top"]["n"]
+        for c in others:
+            await c.send(t="mine", slot=0, top=top, round=1)
+        for c in everyone:
+            await c.wait(lambda cc: cc.state["match"]["top"]["n"] > top)
+        await asyncio.sleep(0.1)
+        self.assertEqual(sorted(len(c.errors()) for c in others), [0, 1])
+        self.assertTrue(all(len(p["slots"]) == 4 for p in actor.state["match"]["players"]))
+
     async def test_switch_dice_to_bluff(self):
         code, host, others = await self.dice_table(3)
         await host.send(t="switch", game="bluff", settings={"play_to_last": False})

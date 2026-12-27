@@ -18,6 +18,8 @@ import * as marshal from './marshal.js';
 import * as colossus from './colossus.js';
 import * as cairn from './cairn.js';
 import * as soot from './soot.js';
+import * as kabom from './kabom.js';
+import * as sam from './sam.js';
 
-export const GAMES = [karts, soot, cairn, colossus, marshal, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff];
+export const GAMES = [karts, soot, cairn, colossus, marshal, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, kabom, sam, dice, bluff];
 export const byId = Object.fromEntries(GAMES.map((g) => [g.meta.id, g]));

@@ -1,0 +1,144 @@
+/* =====================================================================
+   Kabom — number cards, everyone's little grids, the two piles, shouts
+   ===================================================================== */
+:root { --kc: 44px; --kc-mine: 62px; --kc-pile: 74px; }
+
+.table.kabom-table .rail, .table.kabom-table .felt { border-radius: 44px; }
+.kb-center { gap: 9px; color: var(--soft); text-align: center; }
+.kb-center .big { font: italic 900 26px/1.05 var(--serif); text-transform: uppercase; color: var(--bright); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+.kb-center .big b { color: var(--gold); }
+.kb-center > .sub { color: var(--text); font-size: 14px; font-weight: 650; background: var(--panel); border: 2.5px solid var(--ink); border-radius: 7px; padding: 2px 11px; }
+.kb-center > .sub:empty { display: none; }
+.kb-center .sub b { color: var(--gold); }
+
+/* ------------------------------------------------------------ a card */
+.kc {
+  position: relative; box-sizing: border-box; width: var(--kc); height: calc(var(--kc) * 1.4); border-radius: calc(var(--kc) * .13);
+  background: var(--card); color: var(--card-black); display: grid; place-items: center; flex: none; user-select: none; -webkit-user-select: none;
+  border: max(2px, calc(var(--kc) * .042)) solid var(--ink); --halo: calc(var(--kc) * .035) calc(var(--kc) * .055) 0 rgb(var(--ink-rgb) / .55); box-shadow: var(--halo);
+  font-family: var(--serif); font-weight: 900; transition: transform .1s ease;
+}
+.kc .n { font-size: calc(var(--kc) * .76); line-height: 1; letter-spacing: -.05em; padding-right: .05em; }
+.kc.two .n { font-size: calc(var(--kc) * .64); }
+.kc .corner { position: absolute; top: 4%; left: 8%; font-size: calc(var(--kc) * .27); line-height: 1; letter-spacing: -.04em; }
+.kc.best { background: var(--gold); color: var(--on-gold); }
+.kc.low { color: var(--card-green); }
+.kc.mid { color: var(--card-blue); }
+.kc.high { color: var(--card-red); }
+.kc.power { background: var(--ink); color: var(--gold); align-content: center; gap: 3%; box-shadow: inset 0 0 0 calc(var(--kc) * .045) var(--gold), var(--halo); }
+.kc.power .art { display: flex; justify-content: center; }
+.kc.power svg { width: calc(var(--kc) * .56); height: calc(var(--kc) * .56); stroke-width: 2.4; }
+.kc.power svg + svg { width: calc(var(--kc) * .4); margin-left: calc(var(--kc) * -.08); }
+.kc.power .cap { font: 900 calc(var(--kc) * .19)/1 var(--serif); text-transform: uppercase; text-align: center; color: var(--card); }
+.kseat .kc.power .cap { display: none; }
+.kc.back {
+  background: radial-gradient(circle, rgb(var(--gold-rgb) / .9) 24%, transparent 28%) 50% 50% / calc(var(--kc) * .22) calc(var(--kc) * .22), var(--back);
+  box-shadow: inset 0 0 0 calc(var(--kc) * .07) var(--card), var(--halo);
+}
+.kc.gap { background: rgb(var(--ink-rgb) / .1); box-shadow: none; border: 2px dashed rgb(var(--ink-rgb) / .4); }
+.kc.tap { cursor: pointer; touch-action: manipulation; }
+@media (hover: hover) { .kc.tap:hover { transform: translateY(-4px); } }
+.kc.moved { --halo: 0 0 0 3px var(--bright), 0 0 0 5px var(--ink); }
+.kc.eyed { --halo: 0 0 0 3.5px var(--pop), 0 0 0 5.5px var(--ink); }
+.kc.shown { --halo: 0 0 0 3.5px var(--red), 0 0 0 5.5px var(--ink); z-index: 4; }
+.kc.sel { --halo: 0 0 0 4px var(--gold), 0 0 0 6.5px var(--ink); transform: translateY(-5px); z-index: 3; }
+.kc.frozen { filter: saturate(.2) brightness(1.25); }
+.kc.fresh { animation: deal .3s cubic-bezier(.2,.8,.3,1) both; }
+
+/* ------------------------------------------------------------ grids */
+.kb-grid { display: grid; gap: 4px; justify-content: center; grid-auto-columns: max-content; grid-auto-rows: max-content; }
+.kb-grid:empty { display: none; }
+.kabom-table #seats {
+  position: absolute; inset: 20px 22px; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; align-items: flex-end;
+  gap: 20px 16px; pointer-events: none;
+}
+.kabom-table .kseat { position: relative; transform: none; width: auto; min-width: 112px; pointer-events: auto; }
+.kabom-table .kseat .pod { width: 128px; }
+.kabom-table .kseat.me { position: absolute; left: 0; bottom: 8px; }
+.kabom-table .crowd { gap: 16px 8px; }
+.kseat .kb-grid { margin-bottom: 5px; position: relative; z-index: 3; }
+.kseat .kc.zoom { transform: scale(1.7); z-index: 9; }
+.kseat .kc .corner { display: none; }
+.kseat .st { white-space: nowrap; }
+.kb-cards { display: flex; justify-content: center; align-items: center; gap: 22px; padding-top: 6px; }
+.kb-grid.mine { --kc: var(--kc-mine); gap: 8px; }
+.kb-new { --kc: calc(var(--kc-mine) * 1.35); display: grid; justify-items: center; gap: 6px; }
+.kb-new small, .kb-pile small { color: var(--soft); background: var(--panel); border-radius: 5px; padding: 1px 8px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+
+/* ------------------------------------------------------------ the two piles */
+.kb-piles { display: flex; gap: 22px; justify-content: center; }
+.kb-pile { --kc: var(--kc-pile); display: grid; justify-items: center; gap: 8px; min-width: 104px; }
+.kb-pile .kc.open { --halo: 0 0 0 4px var(--gold), 0 0 0 6.5px var(--ink); animation: bidPop .22s cubic-bezier(.2,1.4,.4,1) both; }
+.kb-pile .kc.shut { filter: brightness(.72) saturate(.7); }
+.kb-pile .kc.go { --halo: 0 0 0 4px var(--pop), 0 0 0 6.5px var(--ink); }
+
+/* ------------------------------------------------------------ shouts: a burst over whoever shouted */
+.kb-burst {
+  position: absolute; z-index: 20; display: grid; place-items: center; width: 168px; height: 124px; pointer-events: none;
+  transform: translate(-50%, -50%) rotate(-7deg); animation: kb-burst 1.15s cubic-bezier(.2,1.5,.4,1) both; --c: var(--gold);
+}
+.kb-burst::before, .kb-burst::after {
+  content: ""; position: absolute; inset: 0; background: var(--ink);
+  clip-path: polygon(50% 0, 58% 21%, 76% 6%, 75% 27%, 97% 22%, 84% 41%, 100% 54%, 82% 61%, 91% 84%, 70% 75%, 64% 98%, 50% 79%, 35% 100%, 30% 76%, 8% 86%, 17% 62%, 0 51%, 17% 40%, 4% 19%, 26% 27%, 25% 4%, 42% 20%);
+}
+.kb-burst::after { inset: 7px; background: var(--c); }
+.kb-burst span { position: relative; z-index: 1; font: italic 900 27px/1 var(--serif); text-transform: uppercase; color: var(--ink); }
+.kb-burst.good { --c: var(--green); } .kb-burst.take { --c: var(--pop); } .kb-burst.bad { --c: var(--red); }
+.kb-burst.boom { width: min(560px, 88%); height: 300px; animation-duration: 1.7s; }
+.kb-burst.boom::after { inset: 11px; }
+.kb-burst.boom span { font-size: 82px; color: #fff; -webkit-text-stroke: 12px var(--ink); paint-order: stroke fill; }
+@keyframes kb-burst { 0% { transform: translate(-50%, -50%) rotate(-24deg) scale(.2); opacity: 0; } 18% { transform: translate(-50%, -50%) rotate(-7deg) scale(1.08); opacity: 1; } 30%, 78% { transform: translate(-50%, -50%) rotate(-7deg); opacity: 1; } 100% { transform: translate(-50%, -50%) rotate(-7deg) scale(1.1); opacity: 0; } }
+
+/* ------------------------------------------------------------ dock */
+/* cards end and buttons start at the same line, whatever is in them: a button never moves as you reach for it */
+.kb-dock { row-gap: 8px; max-width: 1000px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-items: center; }
+.kb-dock .dock-status { grid-column: 1 / -1; }
+.kb-cards { justify-content: flex-end; }
+.kb-cards.hidden + .kb-buttons { grid-column: 1 / -1; justify-self: center; min-width: 260px; }
+.kb-buttons { display: flex; flex-direction: column; gap: 12px; max-width: 440px; align-self: end; }
+.kb-buttons .actions { flex-wrap: nowrap; }
+.kb-buttons .actions .btn { max-width: none; white-space: nowrap; }
+.kb-buttons .actions:empty { display: none; }
+.btn.kb-match { background: var(--green); color: var(--ink); }
+.btn.kb-take { background: var(--info); color: var(--ink); }
+.btn.armed { box-shadow: 0 1px 0 var(--ink), 0 0 0 4px var(--bright); transform: translateY(3px); }
+
+.kb-guide { overflow-y: auto; padding: 6px 16px 20px; color: var(--soft); font-size: 14px; line-height: 1.5; }
+.kb-guide h3 { margin: 16px 0 4px; font: italic 900 19px/1.1 var(--serif); text-transform: uppercase; color: var(--gold); }
+.kb-guide p { margin: 0 0 6px; } .kb-guide b { color: var(--text); }
+
+/* ------------------------------------------------------------ smaller screens */
+@media (max-height: 860px) and (min-width: 721px) { :root { --kc-mine: 48px; --kc-pile: 58px; } .kabom-table #seats { gap: 18px 14px; inset: 16px 22px; } }
+@media (max-width: 720px) {
+  :root { --kc-mine: 48px; --kc-pile: 56px; }
+  .kb-dock { grid-template-columns: minmax(0, 1fr); }
+  .kb-cards { justify-content: center; }
+  .kb-buttons { gap: 9px; max-width: none; }
+  .kabom-table #seats { inset: 12px 6px; gap: 18px 6px; }
+  .kabom-table .kseat { min-width: 100px; }
+  .kabom-table .kseat .pod { width: 104px; }
+  .kabom-table .crowd { gap: 14px 5px; }
+  .kb-buttons .actions .btn { padding: 11px 5px 10px; font-size: 17px; }
+  .kb-piles { gap: 8px; }
+  .kb-pile { min-width: 84px; }
+  .kb-center .big { font-size: 21px; } .kb-center > .sub { font-size: 13px; }
+  .kb-burst.boom { height: 220px; } .kb-burst.boom span { font-size: 54px; -webkit-text-stroke-width: 9px; }
+}
+/* a small screen and a lot of people: names in one slim line, so the cards get the room */
+@media (max-width: 720px), (max-height: 460px) {
+  .kabom-table .crowd .kseat .pod, .kabom-table.low .kseat .pod { padding: 1px 7px; border-radius: 8px; justify-content: center; }
+  .kabom-table .crowd .kseat:not(.me) .avatar, .kabom-table.low .kseat .avatar { display: none; }
+  .kabom-table .crowd .kseat:not(.me) .meta, .kabom-table.low .kseat .meta { display: flex; gap: 6px; align-items: baseline; }
+}
+/* a phone on its side */
+.kabom-table.low #seats { inset: 6px 236px 6px 8px; gap: 13px 6px; align-content: center; }
+.kabom-table.low .kseat.me { display: none; }
+.kabom-table.low:has(.lobby-box) #seats { right: 14px; align-content: flex-start; }
+@media (max-height: 460px) and (min-width: 600px) {
+  :root { --kc-mine: 34px; --kc-pile: 46px; }
+  .kabom-table .kseat { min-width: 92px; } .kabom-table .kseat .pod { width: 98px; }
+  .kb-dock { grid-template-columns: auto minmax(0, 1fr); row-gap: 4px; column-gap: 18px; }
+  .kb-grid.mine { gap: 5px; } .kb-buttons { gap: 9px; max-width: 520px; width: 100%; } .kb-cards { padding: 0; } .kb-new small { display: none; }
+  .kb-pile { min-width: 84px; gap: 5px; } .kb-piles { gap: 8px; } .kb-center { gap: 6px; } .kb-center .big { font-size: 19px; } .kb-center > .sub { font-size: 12.5px; }
+  .kb-burst.boom { height: 190px; }
+}

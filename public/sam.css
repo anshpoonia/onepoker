@@ -1,0 +1,77 @@
+/* =====================================================================
+   Sâm — the table, the hand, declaring and the bill
+   ===================================================================== */
+:root { --cw-hand: 72px; --cw-table: 76px; }
+
+.sm-center { gap: 9px; color: var(--soft); text-align: center; }
+.sm-center .big { font: italic 900 26px/1.05 var(--serif); text-transform: uppercase; color: var(--bright); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+.sm-center .big b { color: var(--gold); }
+.sm-center > .sub { color: var(--text); font-size: 14px; font-weight: 650; max-width: 46ch; background: var(--panel); border: 2.5px solid var(--ink); border-radius: 7px; padding: 2px 11px; }
+.sm-center .sub b { color: var(--gold); }
+.table.sam-table.portrait .sm-center > .sub { max-width: 23ch; }
+.up { color: var(--good); }
+.down { color: var(--bad); }
+
+.table-cards { display: flex; justify-content: center; }
+.table-cards .card { --cw: var(--cw-table); }
+.table-cards .card + .card { margin-left: calc(var(--cw-table) * -.36); }
+.table-cards:is(.n2, .n3) .card + .card { margin-left: 6px; }
+.stamp.sam { color: var(--gold); }
+.stamp.chop { color: var(--red); }
+
+/* the bill at the end of a hand */
+.sm-result {
+  display: grid; gap: 6px; padding: 12px 16px 13px; border-radius: 13px; background: var(--panel); border: 2.5px solid var(--ink); box-shadow: 5px 6px 0 var(--ink);
+  width: min(460px, 100%); font-size: 14px; justify-items: stretch; position: relative; z-index: 6;
+}
+.sm-result .sub { color: var(--soft); font-size: 13.5px; font-weight: 650; }
+.sm-row { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 10px; align-items: baseline; text-align: left; padding-top: 6px; border-top: 2px solid var(--line); }
+.sm-row .who { color: var(--text); font-weight: 750; }
+.sm-row .why { color: var(--soft); font-size: 13px; }
+.sm-row > b { font: 900 21px/1 var(--serif); font-variant-numeric: tabular-nums; }
+.sm-left { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px; }
+
+.billed #seats { visibility: hidden; } /* on a small screen: the bill names everyone anyway */
+
+/* seats */
+.sseat .fan { display: flex; justify-content: center; height: calc(var(--cw-seat) * 1.4); margin-bottom: -10px; position: relative; z-index: 1; }
+.sseat .fan:empty { height: 0; margin-bottom: 0; }
+.sseat .fan .card { --cw: var(--cw-seat); margin-left: calc(var(--cw-seat) * -.62); transform-origin: 50% 120%; }
+.sseat .fan .card:first-child { margin-left: 0; }
+.seat.passed .pod { opacity: .72; }
+.seat.lastcard .pod { box-shadow: 0 0 0 4px var(--red), 0 0 0 6.5px var(--ink); }
+.sseat .st { white-space: nowrap; }
+.sseat .st b:is(.up, .down) { color: inherit; }
+
+/* dock */
+.sm-dock { gap: 8px; } .sm-dock .actions { min-height: 47px; } /* so the hand stays put when the buttons go */
+.hand { display: flex; justify-content: center; padding-top: 18px; width: 100%; min-width: 0; }
+.hand .card { --cw: var(--cw-hand); cursor: pointer; transition: transform .1s ease; touch-action: manipulation; }
+@media (hover: hover) { .hand .card:not(.sel):hover { transform: translateY(-6px); } }
+.hand .card.sel { transform: translateY(-16px); filter: none; background: color-mix(in srgb, var(--gold) 42%, white); box-shadow: 0 0 0 3.5px var(--gold), 0 0 0 6px var(--ink); }
+.warn-text { color: var(--bad); font-size: 13.5px; font-weight: 700; }
+.actions .sm-hint { flex: 0 1 120px; }
+
+.sm-guide { overflow-y: auto; padding: 6px 16px 20px; color: var(--soft); font-size: 14px; line-height: 1.5; }
+.sm-guide h3 { margin: 16px 0 4px; font: italic 900 19px/1.1 var(--serif); text-transform: uppercase; color: var(--gold); }
+.sm-guide p { margin: 0; } .sm-guide b { color: var(--text); }
+
+/* ------------------------------------------------------------ smaller screens */
+@media (max-height: 800px) and (min-width: 721px) { :root { --cw-hand: 62px; --cw-table: 62px; } }
+@media (max-width: 720px) {
+  :root { --cw-hand: 54px; --cw-table: 52px; }
+  .sm-result { padding: 7px 12px 9px; font-size: 13px; max-height: 40vh; overflow-y: auto; gap: 4px; }
+  .sm-row { padding-top: 4px; } .sm-row:first-child { border-top: 0; }
+
+  .sm-left .card.mini { min-width: 22px; padding: 0 2px; }
+  .sm-center .big { font-size: 21px; } .sm-center > .sub { font-size: 13px; }
+  .sm-dock .actions .btn { padding-inline: 5px; font-size: 17px; }
+}
+@media (max-height: 460px) and (min-width: 600px) { /* a phone on its side */
+  :root { --cw-hand: 46px; --cw-table: 44px; } .hand { padding-top: 14px; }
+  .sm-center .big { font-size: 20px; } .sm-center .long { display: none; } .table.low .sm-center:not(:has(.lobby-box)) { top: 40%; }
+  .sm-rules { display: none; }
+  .table.low.billed .sm-center { top: 50%; width: min(780px, 92vw); }
+  .sm-result { grid-template-columns: 1fr 1fr; gap: 3px 18px; padding: 7px 14px 8px; width: 100%; font-size: 13px; } .sm-result > :is(.big, .sub) { grid-column: 1 / -1; }
+  .sm-row { padding-top: 4px; align-content: start; } .sm-row > b { font-size: 18px; } .sm-left .card.mini { min-width: 20px; height: 18px; padding: 0 2px; } .sm-left .card.mini .rk { font-size: 12.5px; }
+}
