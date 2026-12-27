@@ -3,6 +3,8 @@
 Private game rooms in the browser. One person hosts, everyone else joins with a
 4-letter code or link. No accounts, no installs, play money only.
 
+![The home page: every game is a little scene on a turntable](docs/images/home.jpg)
+
 **Games**
 
 - **House of Karts**: a 3D kart racer on a giant card table, for 1–10 players plus robots.
@@ -10,6 +12,10 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
   together for more. Drift boosts, slipstreams, three circuits, and a chip battle on a
   turning roulette wheel. Keyboard, phone or gamepad.
   **[How to play House of Karts →](docs/karts.md)**
+- **Soot**: one green valley and two ages of industry. Dig canals, then lay railways over the top of
+  them. Build mines, mills and breweries, burn each other's coal, and sell what you make to anyone
+  who'll share a beer. A 3D valley that gets dirtier as you go, undo, robots and save files.
+  **[How to play Soot →](docs/soot.md)**
 - **Cairn**: a lost city high in the mountains, and five days before the pass closes. Build a deck
   of gear and relics, send scouts into the ruins, settle whatever guards them, and carry a lamp
   and a log to the gate at the bottom of the stair. A 3D city in the mist, undo, robots and
@@ -62,14 +68,21 @@ Private game rooms in the browser. One person hosts, everyone else joins with a
 The host can **switch games** between games: everyone stays seated, the room
 code and chat carry over.
 
+![A hand of Texas Hold'em](docs/images/poker.jpg)
+
 **Under the hood**
 
 - **Zero dependencies.** Nothing to install: a pure Python standard library server + vanilla JS client
-  (the 3D touches use a copy of Three.js that ships in this repo).
-- **Easy on the eyes, and on the server.** Three quiet palettes (burgundy, moss, taupe) and
-  light 3D tables, chips, dice and scenes, all drawn by each player's own browser, and only
-  when something moves. **Simple graphics** in the Players tab turns the 3D off, and devices
-  without WebGL get the flat version by themselves.
+  (the 3D uses a copy of Three.js that ships in this repo).
+- **Every game is a place.** The world fills the window and the buttons float over it: a card
+  room with leather chairs and real cards, a valley that fills with smoke, a lost city in the
+  mist, a mansion with its front cut away. No picture or model files: it's all made in code.
+- **Easy on the server, and on your device.** Each player's own browser does all the drawing,
+  and stops when nobody is there to see it. **Graphics** in the Players tab offers *Auto* (starts
+  well and eases off if your device can't keep up), *Best*, *Light* and *Flat, no 3D*. Devices
+  without WebGL get the flat version by themselves. Three palettes: burgundy, moss, taupe.
+- **The side panel gets out of the way.** The big board games start with chat tucked away. The
+  button at the top right brings it back, and each kind of game remembers what you chose.
 - **Server-authoritative.** Cards and dice live on the server. Each browser only
   ever receives its *own* hole cards or dice, so nobody can peek with dev tools.
 - **Survives real life.** Refresh, lose signal, switch apps: you're put straight back
@@ -190,6 +203,26 @@ Full guide: **[docs/karts.md](docs/karts.md)**.
 
 **Keys:** arrows or `WASD` drive · `Shift` drift · `Space` play your cards · `1`–`3` pick one ·
 `C` look back · `R` back on the road · `F` full screen · `Tab` watch someone else.
+
+### Soot
+
+Full guide: **[docs/soot.md](docs/soot.md)**.
+
+- **Two actions a turn**, and every action costs a card. Build, link, develop, sell, borrow or scout.
+- **Everything is connected.** Coal comes from the nearest colliery that's joined up, iron from
+  anywhere, and most goods need a beer to sell. Use somebody else's and you're helping them too.
+- **Spend least and you go first** next round.
+- **Two ages.** When the cards run out, links and finished works score. Then the canals are filled in,
+  the oldest works come down, and it all happens again with railways.
+- **Undo** your whole turn, one step at a time.
+- **Robots** in three strengths fill the table or take over for anyone who leaves. They never see
+  your cards or the deck. The host can save a game to a file and carry on another day.
+- **Light on the server.** A robot's move usually takes about a thousandth of a second (at worst
+  about a hundredth), and an update in a four-player game is about 4 KB. The browser draws the
+  valley, and only when something moves.
+
+**Keys:** `1`–`8` pick a card · `B` build · `L` link · `S` sell · `D` develop · `O` borrow · `C` scout ·
+`P` pass · `Enter` confirm · `U` undo · `E` end turn · `Esc` close.
 
 ### Cairn
 
@@ -489,6 +522,7 @@ games/
   inkling/             word bank, drawing/guessing engine, InklingRoom (ink stream, hints)
   karts/               kart race referee (gates, cards, hits, chips, points), KartsRoom (start signal, position relay, who drives what)
   getaway/             heist engine (shares, shared alarm, sealed buildings), GetawayRoom
+  soot/                the Tarrow valley, its works and cards, engine with undo, robots, save files, the browser's copy of the tables (export), SootRoom
   cairn/               the lost city and its two stairs, cards and crew, step-by-step engine with undo, robots, save files, the browser's copy of the tables (export), CairnRoom
   colossus/            the valley, rules tables, column-by-column engine, robots, save files, the browser's copy of the tables (export), ColossusRoom
   marshal/             the world (42 territories), conquest engine, robots, the map drawing (atlas), MarshalRoom
@@ -498,18 +532,22 @@ games/
   bluff/               Bluff game engine, BluffRoom
 public/                the web client (no build step)
   js/app.js            shell: home page, rooms, drawer, host tools, modals
-  js/games/            one module per game (karts, cairn, colossus, marshal, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
+  js/games/            one module per game (karts, soot, cairn, colossus, marshal, sovereign, poker, tycoon, blackjack, bridge, mafia, getaway, inkling, dice, bluff) + registry
   js/games/sovereign/  its 3D sky (scene, shaders), 2D fallback, icons, and a mirror of the server's sky maths
   js/karts/            House of Karts without the drawing: tracks, driving, robots, races; plus its controls, HUD and flat view
+  js/soot/             Soot without the 3D: the generated tables, where everything stands, every picture
   js/cairn/            Cairn without the 3D: the generated tables, where things stand, every picture, and what each effect says
   js/colossus/         Colossus without the 3D: the generated tables, where things go on the map, animals, icons and encounter pictures
   js/marshal/          Marshal without the drawing: the generated map, card sets, battle odds
   js/{net,sound,fair,table,forms,match,chips,util}.js   shared client libraries
-  js/look.js, stage.js the palettes and the "Simple graphics" switch; opens a 3D view over a game, or leaves it flat
-  js/three/            the 3D views: table pieces (mirror, kit), House of Karts, Cairn's city, Colossus's valley, Marshal's world, Mafia's village, Getaway's corridor, Inkling's pencil, home page
+  js/look.js, stage.js the palettes and the Graphics setting; opens a 3D view behind a game, or leaves it flat
+  js/lens.js           the tilted camera's other half: lays a board back in CSS to match, with drag, zoom and pinch
+  js/three/            the 3D. The engine: stage (camera, light, frames), post (glow, contact shadows, film colour), sky (moods of light),
+                       craft (brick, slate, felt, water… drawn by the graphics card), air (smoke, mist, embers, snow), heap and land (building things, countryside).
+                       The views: mirror and kit (card tables), soot, cairn, colossus, marshal, tycoon, village (Mafia), heist (Getaway), desk and pencil (Inkling), karts, shelf (home page)
   js/vendor/three/     Three.js r180 (MIT licence, included), loaded after the page is already usable
 tests/                 unit, fuzz, chaos and end-to-end tests
-docs/                  how-to-play guides to share with friends (House of Karts, Cairn, Colossus, Marshal, Sovereign, Tycoon, Mafia, Getaway, Inkling)
+docs/                  how-to-play guides to share with friends (House of Karts, Soot, Cairn, Colossus, Marshal, Sovereign, Tycoon, Mafia, Getaway, Inkling)
 ```
 
 ### Adding a game
@@ -541,7 +579,7 @@ game switching come for free.
 python3 -m unittest discover -s tests -t .
 ```
 
-869 tests, including:
+1001 tests, including:
 
 - **Fuzzers.** They play thousands of random poker hands and hundreds of random dice
   and Bluff games and thousands of Blackjack rounds, mixing in illegal moves and
@@ -570,7 +608,11 @@ python3 -m unittest discover -s tests -t .
   plays whole wars at every table size and with every setting, throwing in thousands of illegal
   moves, and checks that no army or card ever appears or vanishes, that missions, cards and
   unrevealed capitals stay secret, that robots choose the same move when hidden cards and
-  missions change, and that the browser's odds, card sets and map match the server's. Cairn
+  missions change, and that the browser's odds, card sets and map match the server's. Soot
+  accounts for every card, works, link and cube after each move, tries every build, link and sale
+  there is at dozens of moments to check that exactly the offered ones work at exactly the price
+  shown, undoes and compares, and shuffles whatever a robot can't see to check that it doesn't
+  change its mind. Cairn
   accounts for every card, crew member, warden and mask after each move, tries every possible
   move at dozens of moments to check that exactly the offered ones work, undoes and compares,
   damages save files at random, and shuffles whatever a robot can't see to check that it
@@ -592,7 +634,8 @@ python3 -m unittest discover -s tests -t .
   thousands of false or garbled claims, and none of them count. (These need the JavaScript
   engine that ships with macOS, and are skipped elsewhere.)
 - **Client checks.** Every script parses, one game's styles can't affect another, every
-  palette is complete, and Poker's Hands tab agrees with the code that picks the winner.
+  palette is complete, and Poker's Hands tab agrees with the code that picks the winner. The
+  tilted boards are checked against the 3D camera, so a tap always lands on what you see.
 - **End-to-end tests.** They drive the real server over real sockets: no leaked cards
   or dice, stale and out-of-turn moves rejected, reconnects, game switching, and
   restart mid-round.

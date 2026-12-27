@@ -1,4 +1,4 @@
-// House of Karts from above, on a plain 2D canvas: for "Simple graphics", old
+// House of Karts from above, on a plain 2D canvas: for the flat graphics setting, old
 // phones, and anywhere without WebGL. Same interface as three/karts.js.
 import { angle, clamp, SHOULDER } from './world.js';
 import { paintOf } from './kart.js';

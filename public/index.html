@@ -26,63 +26,69 @@
   <link rel="stylesheet" href="marshal.css" data-css="marshal" media="not all">
   <link rel="stylesheet" href="colossus.css" data-css="colossus" media="not all">
   <link rel="stylesheet" href="cairn.css" data-css="cairn" media="not all">
+  <link rel="stylesheet" href="soot.css" data-css="soot" media="not all">
   <script src="config.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
+  <!-- the 3D world, when a game has one that fills the window (js/three/stage.js) -->
+  <div id="backdrop" class="backdrop" aria-hidden="true"></div>
   <!-- ============================================================ landing -->
   <section id="landing" class="screen landing">
     <div class="landing-inner">
       <header class="brand">
-        <div class="hero" id="hero" aria-hidden="true">
-          <div class="brand-mark"><i></i><i></i><i></i></div>
-        </div>
         <h1>Felt</h1>
         <p class="tagline">Game night with your friends, right in the browser.</p>
       </header>
 
-      <div class="landing-grid">
-        <section class="panel host-panel">
-          <h2>Host a room</h2>
-          <div class="game-picker" id="game-picker" role="group" aria-label="Pick a game"></div>
-          <p class="game-blurb" id="game-blurb"></p>
-          <form id="host-form" autocomplete="off">
-            <label class="field">
-              <span>Your name</span>
-              <input name="name" maxlength="16" placeholder="e.g. Ansh" required>
-            </label>
-            <div id="host-fields"></div>
-            <p class="form-error" data-error></p>
-            <button class="btn primary big" type="submit" id="host-submit">Create room</button>
-          </form>
-        </section>
+      <div class="hero" id="hero" aria-hidden="true">
+        <div class="brand-mark"><i></i><i></i><i></i></div>
+      </div>
 
-        <div class="landing-side">
-          <form id="join-form" class="panel" autocomplete="off">
-            <h2>Join a room</h2>
-            <label class="field">
-              <span>Room code</span>
-              <input name="room" class="code-input" maxlength="4" placeholder="ABCD" required autocapitalize="characters" spellcheck="false">
-            </label>
-            <label class="field">
-              <span>Your name</span>
-              <input name="name" maxlength="16" placeholder="e.g. Sam" required>
-            </label>
-            <p class="form-error" data-error></p>
-            <button class="btn primary big" type="submit">Join</button>
-            <div id="rejoin" class="rejoin hidden"></div>
-          </form>
-          <ul class="howto">
-            <li>The host picks a game and shares the 4-letter code or link.</li>
-            <li>Switch games any time between games. Everyone stays seated.</li>
-            <li>Lost signal? Refresh and you're back in your seat.</li>
-          </ul>
+      <section class="panel host-panel">
+        <h2 id="game-title"></h2>
+        <p class="who" id="game-who"></p>
+        <p class="game-blurb" id="game-blurb"></p>
+        <form id="host-form" autocomplete="off">
+          <label class="field">
+            <span>Your name</span>
+            <input name="name" maxlength="16" placeholder="e.g. Sam" required>
+          </label>
+          <div id="host-fields"></div>
+          <p class="form-error" data-error></p>
+          <button class="btn primary big" type="submit" id="host-submit">Create room</button>
+        </form>
+      </section>
+
+      <div class="landing-side">
+        <form id="join-form" class="panel" autocomplete="off">
+          <h2>Join a room</h2>
+          <label class="field">
+            <span>Room code</span>
+            <input name="room" class="code-input" maxlength="4" placeholder="ABCD" required autocapitalize="characters" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>Your name</span>
+            <input name="name" maxlength="16" placeholder="e.g. Sam" required>
+          </label>
+          <p class="form-error" data-error></p>
+          <button class="btn primary big" type="submit">Join</button>
+          <div id="rejoin" class="rejoin hidden"></div>
+        </form>
+        <div class="panel small-print">
+        <ul class="howto">
+          <li>The host picks a game and shares the 4-letter code or link.</li>
+          <li>Switch games any time between games. Everyone stays seated.</li>
+          <li>Lost signal? Refresh and you're back in your seat.</li>
+        </ul>
+        <footer class="landing-foot">
+          <div id="landing-looks"></div>
+          <p class="fineprint">Play money only. Chips and dice have no cash value.</p>
+        </footer>
         </div>
       </div>
-      <footer class="landing-foot">
-        <div id="landing-looks"></div>
-        <p class="fineprint">Play money only. Chips and dice have no cash value.</p>
-      </footer>
+
+      <nav class="game-picker" id="game-picker" role="group" aria-label="Pick a game"></nav>
     </div>
   </section>
 

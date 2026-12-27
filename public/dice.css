@@ -85,3 +85,5 @@
   :root { --d-seat: 13px; --d-me: 18px; }
   .face-btn .die { --d: 22px; }
 }
+/* a real die stands taller than a drawn one */
+.leaning .tally { margin-top: 14px; }

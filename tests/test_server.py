@@ -841,6 +841,70 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("hand", p)
                     self.assertEqual("ambitions" in p, p["id"] == s["me"], "an ambition got out")
 
+    async def test_soot_over_the_wire_keeps_hands_and_the_deck_secret(self):
+        from games.soot import room as sr
+        pace, sr.PACE = sr.PACE, {k: 0.01 for k in sr.PACE}  # robots in a hurry
+        self.addCleanup(setattr, sr, "PACE", pace)
+        host = await self.client()
+        await host.send(t="create", game="soot", name="Host", settings={"robots": 1, "turn_seconds": 0})
+        await host.wait(lambda c: c.joined and c.state)
+        guest = await self.client()
+        await guest.send(t="join", room=host.joined["room"], name="Guest")
+        await guest.wait(lambda c: c.joined and c.state)
+        await guest.send(t="house", house="pell")
+        await host.wait(lambda c: guest.joined["pid"] in c.state["room"]["picks"])
+        both = {c.joined["pid"]: c for c in (host, guest)}
+        await host.send(t="start")
+        await asyncio.gather(*(c.wait(lambda c: c.state["match"]) for c in both.values()))
+        self.assertEqual(next(p["house"] for p in host.state["match"]["players"] if p["id"] == guest.joined["pid"]), "pell")
+
+        async def turn():
+            await host.wait(lambda c: c.state["match"]["turn"] in both, timeout=20)
+            m = host.state["match"]
+            mine, other = both[m["turn"]], next(c for p, c in both.items() if p != m["turn"])
+            await mine.wait(lambda c, k=m["seq"]: c.state["match"]["seq"] >= k and c.state.get("legal"))
+            return m, mine, other
+
+        async def act(c, **msg):
+            now = c.state["match"]
+            await c.send(seq=now["seq"], round=now["round"], **msg)
+            await c.wait(lambda c, k=now["seq"]: c.state["match"]["seq"] > k)
+        for _ in range(6):
+            m, mine, other = await turn()
+            self.assertIsNone(other.state.get("legal"))
+            was = len(other.errors())
+            await other.send(t="rest", card=other.state["match"]["hand"][0], seq=m["seq"], round=m["round"])  # not their turn
+            await other.wait(lambda c, k=was: len(c.errors()) > k)
+            hand = list(mine.state["match"]["hand"])
+            now = mine.state["match"]
+            await mine.send(t="ask", key="k", works=["c"], seq=now["seq"], round=now["round"])  # a price, for their eyes only
+            await mine.wait(lambda c: any(e["t"] == "event" and e.get("type") == "bill" or e.get("type") == "bill" for e in c.msgs))
+            self.assertNotIn('"bill"', json.dumps(other.msgs[-3:]).replace('"bill":', ""))
+            await act(mine, t="rest", card=hand[0])
+            self.assertEqual(mine.state["legal"]["undo"], 1)
+            await act(mine, t="undo")
+            self.assertEqual(mine.state["match"]["hand"], hand)
+            while mine.state["legal"]["left"]:
+                await act(mine, t="rest", card=mine.state["match"]["hand"][0])
+            await act(mine, t="done")
+        # leaving in the middle of your own turn hands it to a robot at once
+        while True:
+            m, mine, other = await turn()
+            if mine is guest:
+                break
+            while mine.state["legal"]["left"]:
+                await act(mine, t="rest", card=mine.state["match"]["hand"][0])
+            await act(mine, t="done")
+        await guest.send(t="leave")
+        await host.wait(lambda c, k=m["seq"]: c.state["match"]["seq"] > k + 1, timeout=20)
+        for c in both.values():
+            states = [m for m in c.msgs if m["t"] == "state" and m.get("match")]
+            self.assertGreater(len(states), 10)
+            for s in states:
+                self.assertIsInstance(s["match"]["deck"], int)
+                self.assertNotIn("discard", s["match"])
+                self.assertTrue(all("hand" not in p for p in s["match"]["players"]))
+
     async def test_cairn_over_the_wire_keeps_hands_and_decks_secret(self):
         from games.cairn import room as fr
         pace, fr.PACE = fr.PACE, {k: 0.01 for k in fr.PACE}  # robots in a hurry

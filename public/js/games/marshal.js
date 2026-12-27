@@ -4,6 +4,7 @@
 import { $, clamp, dieHTML, esc, initials, setHTML, storage } from '../util.js';
 import { sfx } from '../sound.js';
 import { open3D } from '../stage.js';
+import { Lens } from '../lens.js';
 import { plural, winsText } from '../match.js';
 import {
   CONTINENTS, IDS, LAKES, LANDS, LANES, SIGNS, SIZE, at, bestSet, borders, boxOf, contOf, fixedValue, isSet, members,
@@ -32,6 +33,7 @@ const I = {
 
 export const meta = {
   id: 'marshal',
+  wide: true, // the board wants the room
   title: 'Marshal',
   icon: '🎖️',
   blurb: 'World conquest the classic way: raise armies, roll the dice, hold continents, cash in cards. Play for the whole world, a secret mission, or every capital. Friends, robots, or both.',
@@ -60,16 +62,16 @@ const ROOT_HTML = `
   <div class="ma-wrap">
     <div class="ma-armies" id="ma-armies"></div>
     <div class="ma-map" id="ma-map">
-      <svg class="ma-svg" id="ma-svg"></svg>
+      <div class="ma-land" id="ma-land"><svg class="ma-svg" id="ma-svg"></svg></div>
       <svg class="ma-svg ma-marks" id="ma-marks"></svg>
-      <div class="ma-battle hidden" id="ma-battle"></div>
-      <div class="ma-hand hidden" id="ma-hand"></div>
-      <div class="ma-zoom">
+      <div class="ma-battle hidden" id="ma-battle" data-hold></div>
+      <div class="ma-hand hidden" id="ma-hand" data-hold></div>
+      <div class="ma-zoom" data-hold>
         <button class="icon-btn" data-g="zoom" data-d="1" title="Zoom in" aria-label="Zoom in">+</button>
         <button class="icon-btn" data-g="zoom" data-d="-1" title="Zoom out" aria-label="Zoom out">−</button>
         <button class="icon-btn" data-g="tints" id="ma-tints" title="Colour by continent (C)" aria-label="Colour by continent">◐</button>
       </div>
-      <div class="ma-mid hidden" id="ma-mid"></div>
+      <div class="ma-mid hidden" id="ma-mid" data-hold></div>
     </div>
   </div>`;
 const DOCK_HTML = `
@@ -85,18 +87,18 @@ let D = null;
 export function mount(c) {
   ctx = c;
   D = {
-    st: null, view: null, from: null, to: null, puts: {}, nputs: {}, step: 1, picks: [], n: null, dice: null, tints: false, spot: null,
-    peek: null, battle: null, battleAt: 0, arrow: null, handOpen: storage.get('felt.ma.hand', innerWidth > 720 && innerHeight > 520), key: '', pointers: new Map(), sliding: false, grew: {},
+    st: null, from: null, to: null, puts: {}, nputs: {}, step: 1, picks: [], n: null, dice: null, tints: false, spot: null,
+    peek: null, battle: null, battleAt: 0, arrow: null, handOpen: storage.get('felt.ma.hand', innerWidth > 720 && innerHeight > 520), key: '', sliding: false, grew: {},
   };
   c.root.innerHTML = ROOT_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = '<span class="pill" id="ma-pill"></span><span class="pill subtle" id="ma-pill2"></span>';
   buildMap();
   const map = $('#ma-map');
-  map.addEventListener('pointerdown', onDown);
-  map.addEventListener('pointermove', onMove);
-  for (const e of ['pointerup', 'pointercancel', 'pointerleave']) map.addEventListener(e, onUp);
-  map.addEventListener('wheel', onWheel, { passive: false });
+  const world = $('#ma-land');
+  world.style.width = `${W}px`;
+  world.style.height = `${H}px`;
+  D.lens = new Lens(map, world, { box: { w: W, h: H }, tilt: 32, most: 3, first: firstView, room: { top: 6, bottom: 6, left: 8, right: 8 }, change: applyView });
   map.addEventListener('contextmenu', onContext);
   c.dock.addEventListener('input', onSlide);
   c.dock.addEventListener('pointerdown', (e) => { if (e.target.type === 'range') D.sliding = true; });
@@ -109,7 +111,7 @@ export function mount(c) {
 
 export function unmount() {
   clearTimeout(D?.battleT);
-  cancelAnimationFrame(D?.raf);
+  D?.lens.stop();
   if (D) window.removeEventListener('pointerup', D.up);
   D?.size.disconnect();
   D?.fx.close();
@@ -156,6 +158,7 @@ export function title(st) {
 // ===================================================================== the map
 function buildMap() {
   const all = IDS.map((r) => [r, shapeOf(r)]);
+  $('#ma-svg').setAttribute('viewBox', `0 0 ${W} ${H}`);
   $('#ma-svg').innerHTML = `<g id="ma-world">
     <path class="ma-under" d="${all.map(([, d]) => d).join('')}" transform="translate(0 7)"/>
     <g class="ma-lanes">${Object.entries(LANES).map(([k, [a, b, c, d]]) => `<path d="M${a} ${b}L${c} ${d}" data-lane="${k}"/>`).join('')}
@@ -171,121 +174,27 @@ function buildMap() {
     <circle class="hit" r="19"/><g class="badge"><rect/><text class="num"></text></g><text class="plus"></text><text class="name">${esc(land(r))}</text></g>`).join('');
 }
 
-function host() {
-  const el = $('#ma-map');
-  return { w: el.clientWidth, h: el.clientHeight };
+/** On a phone, start closer in and let them drag. */
+function firstView(all, lens) {
+  if (all.k >= 0.42) return all;
+  const { w, h } = lens.size;
+  const k = clamp((h - 16) / H, 0.42, 0.56);
+  const q = lens.under(w / 2, h / 2);
+  return lens.settle({ k, x: q.x - (W * k) / 2, y: q.y - (H * k) / 2 });
 }
-function fitK() {
-  const { w, h } = host();
-  return Math.min((w - 16) / W, (h - 16) / H);
-}
-/** Keep the map on screen: centred when it's smaller than the window, never dragged out of sight. */
-function settle(v) {
-  const { w, h } = host();
-  const mw = W * v.k;
-  const mh = H * v.k;
-  v.x = mw <= w ? (w - mw) / 2 : clamp(v.x, w - mw - 24, 24);
-  v.y = mh <= h ? (h - mh) / 2 : clamp(v.y, h - mh - 24, 24);
-  return v;
-}
-function firstView() {
-  const { w, h } = host();
-  const fit = fitK();
-  const k = fit >= 0.42 ? fit : clamp((h - 16) / H, 0.42, 0.56); // on a phone, start closer and let them drag
-  return settle({ k, x: (w - W * k) / 2, y: (h - H * k) / 2 });
-}
-function applyView() {
-  const v = D.view;
-  if (!v) return;
-  $('#ma-world').setAttribute('transform', `translate(${v.x} ${v.y}) scale(${v.k})`);
+/** The counters stay upright, whatever the map does. */
+function applyView(v) {
+  if (!D?.lens) return;
   const map = $('#ma-map');
-  const size = clamp(8 + 9.5 * v.k, 9.5, 21);
-  map.style.setProperty('--fs', `${size}px`);
+  map.style.setProperty('--fs', `${clamp(8 + 9.5 * v.k, 9.5, 21)}px`);
   map.classList.toggle('far', v.k < 0.6);
-  for (const r of IDS) {
-    const [x, y] = at(r);
-    $(`#ma-m-${r}`).setAttribute('transform', `translate(${v.x + x * v.k} ${v.y + y * v.k})`);
-  }
+  for (const r of IDS) { const q = D.lens.spot(at(r)); $(`#ma-m-${r}`).setAttribute('transform', `translate(${q.x} ${q.y})`); }
   if (D.battle) cover();
   syncFx();
 }
-function zoomAt(k, px, py) {
-  const v = D.view;
-  const to = clamp(k, fitK(), 3);
-  const f = to / v.k;
-  D.view = settle({ k: to, x: px - (px - v.x) * f, y: py - (py - v.y) * f });
-  D.moved = true;
-  applyView();
-}
 /** Bring a territory into view if it's off screen (phones). */
-function show(r) {
-  const { w, h } = host();
-  const v = D.view;
-  if (!v || !r || v.k <= fitK() * 1.01 || D.pointers.size) return;
-  const [x, y] = at(r);
-  const sx = v.x + x * v.k;
-  const sy = v.y + y * v.k;
-  if (sx > 50 && sx < w - 50 && sy > 50 && sy < h - 70) return;
-  const goal = settle({ k: v.k, x: w / 2 - x * v.k, y: h / 2 - y * v.k });
-  const start = { ...v };
-  D.moved = true;
-  const t0 = performance.now();
-  cancelAnimationFrame(D.raf);
-  const step = (now) => {
-    if (!D) return;
-    const t = Math.min(1, (now - t0) / 320);
-    const e = 1 - (1 - t) ** 3;
-    D.view = { k: v.k, x: start.x + (goal.x - start.x) * e, y: start.y + (goal.y - start.y) * e };
-    applyView();
-    if (t < 1) D.raf = requestAnimationFrame(step);
-  };
-  D.raf = requestAnimationFrame(step);
-}
+const show = (r) => { const l = D.lens; if (r && l.view && l.view.k > l.fit * 1.02) l.show(at(r)); };
 
-// --------------------------------------------------------------- dragging and zooming
-function spot(e) {
-  const b = $('#ma-map').getBoundingClientRect();
-  return { x: e.clientX - b.left, y: e.clientY - b.top };
-}
-function onDown(e) {
-  if (e.target.closest('.ma-hand, .ma-zoom, .ma-mid, .ma-battle button')) return;
-  D.pointers.set(e.pointerId, spot(e));
-  if (D.pointers.size === 1) { D.dragged = false; D.grab = { ...spot(e), view: { ...D.view } }; }
-  if (D.pointers.size === 2) {
-    const [a, b] = [...D.pointers.values()];
-    D.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: D.view.k };
-    D.dragged = true;
-  }
-}
-function onMove(e) {
-  if (!D.pointers.has(e.pointerId)) return;
-  D.pointers.set(e.pointerId, spot(e));
-  if (D.pointers.size === 2 && D.pinch) {
-    const [a, b] = [...D.pointers.values()];
-    zoomAt(D.pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / D.pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2);
-    return;
-  }
-  const p = spot(e);
-  const dx = p.x - D.grab.x;
-  const dy = p.y - D.grab.y;
-  if (!D.dragged && Math.hypot(dx, dy) < 8) return;
-  D.dragged = true;
-  cancelAnimationFrame(D.raf);
-  D.moved = true;
-  D.view = settle({ k: D.grab.view.k, x: D.grab.view.x + dx, y: D.grab.view.y + dy });
-  applyView();
-}
-function onUp(e) {
-  D.pointers.delete(e.pointerId);
-  if (D.pointers.size < 2) D.pinch = null;
-  if (D.pointers.size === 1) D.grab = { ...[...D.pointers.values()][0], view: { ...D.view } };
-}
-function onWheel(e) {
-  if (e.target.closest('.ma-hand, .ma-mid')) return;
-  e.preventDefault();
-  const p = spot(e);
-  zoomAt(D.view.k * Math.exp(-clamp(e.deltaY, -60, 60) * 0.006), p.x, p.y);
-}
 function onContext(e) { // right click takes an army back while placing
   const r = e.target.closest('[data-r]')?.dataset.r;
   if (!r || !(D.puts[r] || D.nputs[r])) return;
@@ -352,7 +261,7 @@ export function onLook() { if (D?.st) render(D.st); }
 // ===================================================================== render
 export function render(st) {
   D.st = st;
-  if (!D.view) layout();
+  if (!D.lens.view) layout();
   const m = live(st);
   $('#ma-pill').textContent = m ? `Round ${m.round_no}${m.rounds ? ` of ${m.rounds}` : ''}` : GOALS[st.room.settings.goal];
   $('#ma-pill2').textContent = m ? (st.room.settings.rising && m.next_set ? `Next set: ${m.next_set} armies` : GOALS[['world', 'missions', 'capitals'].indexOf(m.goal)]) : SETUPS[st.room.settings.setup];
@@ -495,12 +404,12 @@ function drawArrow(st) {
 }
 
 function syncFx() {
-  if (!D?.fx || !D.view) return;
+  if (!D?.fx || !D.lens?.view) return;
   const m = live(D.st);
   const armies = {};
   if (m) for (const r of IDS) if (m.map[r][1]) armies[r] = [m.map[r][1] + (D.puts[r] || D.nputs[r] || 0), colour(m.map[r][0])];
   D.fx.sync({
-    view: D.view, looks: D.looks || {}, armies, from: D.from, to: D.to,
+    view: D.lens.view, tilt: D.lens.tilt, distance: D.lens.distance, looks: D.looks || {}, armies, from: D.from, to: D.to,
     battle: D.battle && { n: D.battle.n, roll: D.battle.rolls.at(-1), colour: colour(D.battle.att), rounds: D.battle.rounds },
   });
 }
@@ -527,9 +436,8 @@ function cover() {
   const tray = $('#ma-battle .dice');
   const box = tray && { x: tray.parentElement.offsetLeft - tray.parentElement.offsetWidth / 2 + tray.offsetLeft, y: tray.parentElement.offsetTop + tray.offsetTop, w: tray.offsetWidth, h: tray.offsetHeight };
   for (const r of IDS) {
-    const [x, y] = at(r);
-    const px = D.view.x + x * D.view.k;
-    const py = D.view.y + y * D.view.k + 14;
+    const { x: px, y } = D.lens.spot(at(r));
+    const py = y + 14;
     $(`#ma-m-${r}`).classList.toggle('under', !!box && px > box.x - 10 && px < box.x + box.w + 10 && py > box.y - 12 && py < box.y + box.h + 12);
   }
 }
@@ -822,10 +730,10 @@ export function onClick(t) {
   const g = t.dataset.g;
   switch (g) {
     case 'land':
-      if (D.dragged) { D.dragged = false; return true; }
+      if (D.lens.tookDrag()) return true;
       tap(t.dataset.r);
       return true;
-    case 'zoom': { const { w, h } = host(); zoomAt(D.view.k * (t.dataset.d === '1' ? 1.4 : 1 / 1.4), w / 2, h / 2); return true; }
+    case 'zoom': D.lens.zoom(D.lens.view.k * (t.dataset.d === '1' ? 1.4 : 1 / 1.4)); return true;
     case 'tints': D.tints = !D.tints; renderMap(st); return true;
     case 'army': D.spot = D.spot === t.dataset.p ? null : t.dataset.p; renderArmies(st); renderMap(st); return true;
     case 'hand':
@@ -867,7 +775,7 @@ export function onKey(e) {
   const k = e.key.toLowerCase();
   if (k === 'c') { D.tints = !D.tints; renderMap(D.st); return true; }
   if (k === 'escape') { D.from = D.to = D.spot = null; D.puts = {}; D.nputs = {}; repaint(); return true; }
-  if (k === '+' || k === '=' || k === '-') { const { w, h } = host(); zoomAt(D.view.k * (k === '-' ? 1 / 1.3 : 1.3), w / 2, h / 2); return true; }
+  if (k === '+' || k === '=' || k === '-') { D.lens.zoom(D.lens.view.k * (k === '-' ? 1 / 1.3 : 1.3)); return true; }
   if (!l || (k === 'enter' && e.target.tagName === 'BUTTON')) return false;
   if (k === 'enter') {
     const next = { reinforce: l.trade || (l.cards && isSet(D.st.match.hand.filter(([id]) => D.picks.includes(id)))) ? 'trade' : 'deploy', attack: 'attack', occupy: 'occupy', fortify: 'fortify', capital: 'capital' }[l.kind];
@@ -895,15 +803,7 @@ export function tick(now) {
 }
 
 export function layout() {
-  const el = $('#ma-map');
-  if (!el || !D) return;
-  const { w, h } = host();
-  if (w < 40 || h < 40) return;
-  const was = D.box;
-  D.box = { w, h };
-  if (!D.view || !D.moved || D.view.k < fitK()) D.view = firstView();
-  else settle(Object.assign(D.view, { x: D.view.x + (w - was.w) / 2, y: D.view.y + (h - was.h) / 2 })); // keep looking at the same spot
-  applyView();
+  D?.lens.layout();
 }
 
 // ===================================================================== side panel

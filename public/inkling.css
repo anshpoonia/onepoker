@@ -9,6 +9,8 @@
   position: relative; width: 640px; height: 480px; border-radius: 14px; overflow: hidden; background: #fff;
   box-shadow: 0 20px 60px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.08);
 }
+.bleeding .ik-boardwrap { overflow: visible; }
+.bleeding .ik-board { border-radius: 3px; box-shadow: 0 1px 2px rgb(0 0 0 / .35), 0 14px 30px rgb(0 0 0 / .3); background: #fffdf8; }
 .ik-board canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
 .ik-board.drawing canvas { cursor: crosshair; }
 .ik-board.drawing[data-tool=fill] canvas { cursor: cell; }

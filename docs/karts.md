@@ -4,7 +4,7 @@ Toy cars, driven by pawns, racing round a giant card table. Drive through cards 
 them, then play them: boosts, darts, traps and shields. Race your friends, and let robots
 fill the rest of the grid.
 
-![A race round The Card Room](images/karts.jpg)
+![A race round The Night Garden](images/karts.jpg)
 
 ---
 
@@ -117,5 +117,4 @@ the stragglers get 40 seconds after the first car finishes.
 
 - **You can join in the middle.** You watch until the heat ends, then you're on the grid.
 - **Lost signal, or a phone call?** A robot takes your wheel and hands it back when you return.
-- **Slow device?** The picture gets simpler by itself to stay smooth. *Simple graphics* in
-  the Players tab switches to a flat map.
+- **Slow device?** *Graphics* in the Players tab goes from *Best* down to *Light* and *Flat, no 3D*. On *Auto* it eases off by itself.

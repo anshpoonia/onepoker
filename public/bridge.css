@@ -35,6 +35,10 @@
 .cl.dbl { color: var(--bad); }
 .cl.rdbl { color: var(--info); }
 
+.leaning .br-plate[data-rel=bottom], .leaning .br-plate[data-rel=top] { transform: translateX(-50%) rotateX(var(--up)); }
+.leaning .br-plate[data-rel=left], .leaning .br-plate[data-rel=right] { transform: translateY(-50%) rotateX(var(--up)); }
+.leaning .br-center:not(.corner) { transform: translate(-50%, -50%) rotateX(var(--up)); }
+
 /* ------------------------------------------------------------ centre */
 .br-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; display: grid; justify-items: center; gap: 8px; max-width: 64%; }
 .br-center.corner { left: 2.5%; top: 2.5%; transform: none; }
@@ -99,6 +103,7 @@
 .br-backs .cnt { font-size: 11px; font-weight: 700; margin-left: 6px; color: rgba(255,255,255,.7); }
 .br-backs.at-top { left: 50%; top: 15%; transform: translateX(-50%); }
 .br-backs.at-left { left: 3%; top: calc(50% + 34px); }
+.leaning .br-backs:is(.at-left, .at-right) { top: calc(50% + 62px); }
 .br-backs.at-right { right: 3%; top: calc(50% + 34px); }
 
 /* ------------------------------------------------------------ dock */
@@ -161,3 +166,11 @@
   .tb-mid { gap: 4px; }
 }
 .auction th.you { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-height: 460px) and (min-width: 600px) { /* a phone on its side: the whole bidding box in one row */
+  .br-dock { gap: 4px; }
+  .br-box { grid-auto-flow: column; align-items: center; gap: 10px; }
+  .lv { width: 30px; height: 32px; font-size: 14px; } .br-suit { width: 38px; height: 32px; font-size: 16px; }
+  .levels, .strains, .others { gap: 3px; } .others .btn { padding: 7px 9px; font-size: 13px; }
+  .hand-info, .br-hint { font-size: 12px; } .br-myhand .hand-row { padding-top: 0; }
+  :root { --cw-myhand: 38px; }
+}

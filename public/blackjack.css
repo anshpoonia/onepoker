@@ -2,9 +2,9 @@
    Blackjack — half-moon table, shoe, betting circles, chips
    ===================================================================== */
 :root {
-  --cw-bj: 40px;
-  --cw-bj-me: 48px;
-  --cw-dealer: 50px;
+  --cw-bj: 48px;
+  --cw-bj-me: 58px;
+  --cw-dealer: 64px;
 }
 
 /* ------------------------------------------------------------ table */
@@ -75,6 +75,7 @@
 .bj-hand.small .card, .seat.me .bj-hand.small .card { --cw: calc(var(--cw-bj) * .8); }
 .bj-hand.lose .hand-cards, .bj-hand.bust .hand-cards, .bj-hand.surrender .hand-cards { filter: brightness(.6) saturate(.7); }
 .hand-total { min-height: 18px; }
+.leaning .hand-total { margin-bottom: 9px; } .leaning .dealer-label { margin-bottom: 8px; }
 .hand-result {
   position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); z-index: 3; white-space: nowrap;
   font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; border-radius: 5px;
@@ -140,3 +141,9 @@
   .bj-tray { transform: scale(.85); transform-origin: top left; }
 }
 .bj-dock .actions .btn small { font-size: 12px; opacity: .85; font-weight: 600; }
+@media (max-height: 460px) and (min-width: 600px) { /* a phone on its side */
+  :root { --cw-bj: 30px; --cw-bj-me: 35px; --cw-dealer: 37px; }
+  .leaning .hand-total { margin-bottom: 7px; } .leaning .dealer-label { margin-bottom: 5px; }
+  .bj-hands, .seat.me .bj-hands { min-height: 0; }
+  .bj-circle { height: 20px; min-width: 38px; font-size: 11.5px; margin: 1px 0 2px; }
+}

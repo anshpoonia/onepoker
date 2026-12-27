@@ -2,6 +2,9 @@
 // It decides nothing. If it can't keep up it lowers its own resolution, then
 // turns shadows off, until it can.
 import { T, paint } from './stage.js';
+import { level } from '../look.js';
+import { clock, forgetNoise } from './craft.js';
+import { Post } from './post.js';
 import { angle, clamp } from '../karts/world.js';
 import { paintOf } from '../karts/kart.js';
 import { Scenery, THEMES } from './karts_set.js';
@@ -24,11 +27,16 @@ export class View {
     host.prepend(this.canvas);
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.small = matchMedia('(pointer: coarse)').matches;
-    this.gl = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    this.level = level();
+    this.gl = new T.WebGLRenderer({ canvas: this.canvas, antialias: this.level < 2, powerPreference: 'high-performance' });
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (!this.dead) lost?.(); });
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = T.PCFSoftShadowMap;
-    this.sharp = Math.min(devicePixelRatio || 1, this.small ? 1.5 : 2);
+    this.sharp = Math.min(devicePixelRatio || 1, this.small ? 1.4 : 1.6, Math.sqrt(3.2e6 / Math.max(1, innerWidth * innerHeight)));
+    if (this.level > 1 && Post.can(this.gl)) {
+      this.post = new Post(this.gl, { shade: this.level > 2 && !this.small });
+      Object.assign(this.post.look, { reach: 1.1, dark: 1.2, shade: 0.75, glow: 0.075, vignette: 0.42, tiltShift: 0, exposure: 1.06, contrast: 1.06, saturation: 1.1 });
+    } else { this.gl.toneMapping = T.NeutralToneMapping; this.gl.toneMappingExposure = 1.05; }
     this.gl.setPixelRatio(this.sharp);
     this.scene = new T.Scene();
     this.scene.environment = this.reflections();
@@ -36,12 +44,13 @@ export class View {
     this.sun = new T.DirectionalLight(0xffffff, 2.4);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.setScalar(this.small ? 1024 : 2048);
+    this.sun.shadow.radius = 3;
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.05;
     const s = this.sun.shadow.camera;
     s.left = s.bottom = -58; s.right = s.top = 58; s.near = 1; s.far = 240;
     this.scene.add(this.hemi, this.sun, this.sun.target);
-    this.cam = new T.PerspectiveCamera(62, 1, 0.3, 700);
+    this.cam = new T.PerspectiveCamera(62, 1, 0.3, 900);
     this.look = { h: 0, x: 0, y: 0, z: 0, at: new T.Vector3(), fov: 62, shake: 0, set: false };
     this.karts = new Map();
     this.shots = new Map();
@@ -125,6 +134,7 @@ export class View {
     if (!w || !h) return;
     this.w = w; this.h = h;
     this.gl.setSize(w, h, false);
+    this.post?.setSize(w * this.sharp, h * this.sharp);
     this.cam.aspect = w / h;
     this.puffMesh.material.uniforms.tall.value = h * this.sharp * 0.5;
     // an upright phone sees less to the sides: open the lens up
@@ -145,6 +155,7 @@ export class View {
       this.scene.fog = new T.Fog(c.sky, c.fog[0], c.fog[1]);
       this.hemi.color.set(c.hemi[0]); this.hemi.groundColor.set(c.hemi[1]); this.hemi.intensity = c.hemi[2];
       this.sun.color.set(c.sun[0]); this.sun.intensity = c.sun[1];
+      if (this.post) Object.assign(this.post.look, c.film || { shadowTint: [0.97, 0.97, 1.05], lightTint: [1.03, 1, 0.95], glow: 0.075 });
     }
     if (this.race !== race) {
       for (const m of this.shots.values()) this.dyn.remove(m);
@@ -490,7 +501,9 @@ export class View {
     this.drawEffects(dt);
     this.camera(mode, target, dt, back);
     this.set.tick(this.race.time, now);
-    this.gl.render(this.scene, this.cam);
+    clock.value = now / 1000;
+    this.set.sky.position.copy(this.cam.position);
+    if (this.post) this.post.render(this.scene, this.cam, now / 1000); else this.gl.render(this.scene, this.cam);
     this.pace(dt);
   }
 
@@ -502,6 +515,7 @@ export class View {
     if (this.slow < 1 / 40 || this.frames - (this.tuned || 0) < 90) return;
     this.tuned = this.frames;
     this.slow = 1 / 60;
+    if (this.post?.shade) { this.post.shade = false; return; }
     if (this.sharp > 0.8) { this.sharp = Math.max(0.75, this.sharp * 0.78); this.gl.setPixelRatio(this.sharp); this.resize(); } else if (this.sun.castShadow) this.sun.castShadow = false;
   }
 
@@ -516,6 +530,8 @@ export class View {
     for (const m of Object.values(this.mats).flat()) { m.map?.dispose(); m.dispose(); }
     this.scene.environment?.dispose();
     this.dot.dispose();
+    this.post?.dispose();
+    forgetNoise();
     this.gl.dispose();
     this.gl.forceContextLoss();
     this.canvas.remove();

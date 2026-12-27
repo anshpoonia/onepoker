@@ -7,7 +7,7 @@ of their own, and be the one standing on it when the ink dries.
 It's a big strategy game about building an engine. There is no luck in what you can do on your
 turn, and there are few battles, but everybody can see one coming. A game takes an evening.
 
-![Round 17, with six nations in the valley](images/colossus.jpg)
+![Round 14, with six nations in the valley](images/colossus.jpg)
 
 ---
 
@@ -201,4 +201,4 @@ screen to see their board. The **Guide** tab has the rules, everybody's powers a
 - **Everybody has to leave?** The clock freezes, and starts again when someone comes back. On a free
   host, a new version or a restart can clear a room, so save a long game first.
 - **Robots don't cheat.** They never see your cards, your ambitions or what's next in the deck.
-- **Slow device?** *Simple graphics* in the Players tab swaps the 3D valley for a flat map.
+- **Slow device?** *Graphics* in the Players tab goes from *Best* down to *Light* and *Flat, no 3D*. On *Auto* it eases off by itself.

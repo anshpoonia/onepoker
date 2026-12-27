@@ -1,6 +1,6 @@
 // The door to the 3D layer. A game asks for a view (a file in ./three) on one of
 // its elements; it loads after the game is already playable, and if the device
-// can't do it, or "Simple graphics" is on, the flat version just stays.
+// can't do it, or the graphics are set to flat, the flat version just stays.
 //
 //   fx = open3D(element, 'mirror', {…});   fx.sync(data);   fx.close();
 import { onLook, simple } from './look.js';
@@ -20,6 +20,14 @@ export function webgl() {
 // Changes that move nothing: the countdown rings and ticking clocks.
 const noise = (m) => m.target instanceof SVGElement || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every((n) => n.nodeType === 3));
 
+/** For a view with a canvas of its own: how far its box is from each edge of the window, as --ot, --or, --ob and --ol, so the canvas can reach them (.bleed-box in style.css). */
+export function reach(el) {
+  const b = el.getBoundingClientRect();
+  const out = { t: b.top, r: innerWidth - b.right, b: innerHeight - b.bottom, l: b.left };
+  for (const [k, v] of Object.entries(out)) el.style.setProperty(`--o${k}`, `${Math.max(0, v)}px`);
+  return out;
+}
+
 export function open3D(host, name, opts = {}) {
   let view = null;
   let dead = false;
@@ -28,7 +36,9 @@ export function open3D(host, name, opts = {}) {
   let queued = false;
 
   function stop() {
+    const bled = view?.bleed;
     view?.dispose();
+    if (bled) document.body.classList.remove('bleeding');
     view = null;
     host.classList.remove('fx');
   }
@@ -49,8 +59,10 @@ export function open3D(host, name, opts = {}) {
     try {
       const mod = await import(`./three/${name}.js`);
       if (dead || mine !== turn) return;
-      view = new mod.View(host, { ...opts, lost: () => { if (!dead) stop(); } });
+      view = new mod.View(host, { ...opts, lost: (why) => { if (!dead) (why === 'slow' ? start : stop)(); } }); // too slow: start again with less to draw
       host.classList.add('fx');
+      opts.ready?.();
+      if (view.bleed) document.body.classList.add('bleeding');
       sync();
     } catch (e) {
       console.warn('3D unavailable:', e);

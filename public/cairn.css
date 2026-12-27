@@ -61,6 +61,8 @@
 .fa-city:active { cursor: grabbing; }
 .fa-world { position: absolute; left: 0; top: 0; width: 1000px; height: 524px; transform-origin: 0 0; }
 .fa-city.fx { background: #3f3b4d; }
+.bleeding .fa-city { overflow: visible; background: none; box-shadow: none; border-radius: 0; }
+.bleeding .fa-main > :is(.fa-stair, .fa-wagon, .fa-tabs, .fa-tray, .fa-mat, .fa-mid) { z-index: 2; }
 .land i { position: absolute; left: -900px; right: -900px; }
 .land .t1 { top: -400px; height: 550px; background: #a1967f; border-bottom: 34px solid #7d7266; }
 .land .t2 { top: 184px; height: 152px; background: #8b8474; border-bottom: 34px solid #67615a; }
@@ -69,6 +71,7 @@
 [data-day="2"] .land .mist { top: 196px; } [data-day="3"] .land .mist { top: 344px; } [data-day="4"] .land .mist { top: 364px; } [data-day="5"] .land .mist { top: 470px; }
 .fa-city.fx :is(.land, .fa-site .pic) { display: none; }
 .fa-site { position: absolute; width: 134px; margin-left: -67px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; --hole: var(--paper); }
+.fa-city.fx .fa-site { transform-origin: 50% 0; transform: translateZ(var(--z)) rotateX(var(--up)); }
 .fa-site.gorge { width: 168px; margin-left: -84px; }
 .fa-site::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 88px; }
 .fa-site .pic { position: absolute; left: 0; bottom: 100%; width: 100%; height: 86px; }

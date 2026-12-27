@@ -77,7 +77,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, dice: '.cup .die, .die.lg' });
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, dice: '.cup .die, .die.lg', seats: '#seats .seat' });
   $('#dz-pill-fair').addEventListener('click', () => {
     const m = D.st?.match;
     if (m) ctx.toast(`Round ${m.round} dice commitment: ${m.commitment.slice(0, 20)}…`);

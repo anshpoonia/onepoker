@@ -15,6 +15,7 @@ from games.karts.room import Room as KartsRoom
 from games.mafia.room import Room as MafiaRoom
 from games.marshal.room import Room as MarshalRoom
 from games.poker.room import Room as PokerRoom
+from games.soot.room import Room as SootRoom
 from games.sovereign.room import Room as SovereignRoom
 from games.tycoon.room import Room as TycoonRoom
 
@@ -33,6 +34,7 @@ GAMES = {
     MarshalRoom.GAME: MarshalRoom,
     ColossusRoom.GAME: ColossusRoom,
     CairnRoom.GAME: CairnRoom,
+    SootRoom.GAME: SootRoom,
 }
 
 DEFAULT_GAME = PokerRoom.GAME

@@ -1,5 +1,7 @@
 // Shared table geometry: a stadium-shaped table that fits whatever space is
 // left, with seats on a superellipse hugging the rail. Used by every game.
+import { leanTable } from './lens.js';
+import { simple } from './look.js';
 
 export function seatPoint(k, n, scale = 1, angleOffset = 0) {
   const th = Math.PI / 2 + (2 * Math.PI * k) / n + angleOffset;
@@ -19,11 +21,13 @@ export function orderedPlayers(st) {
 }
 
 // Size the table element to the wrap. Returns {w, h, portrait}.
-export function fitTable(wrap, table, { reserve = 150 } = {}) {
+export function fitTable(wrap, table, { reserve = 150, tilt = 38 } = {}) {
   const W = wrap.clientWidth;
   const H = wrap.clientHeight;
   const seatW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--seat-w')) || 128;
   const portrait = W < H * 0.95;
+  const low = !portrait && H < 340; // a phone on its side: lean less, and use the width
+  if (low) tilt = Math.min(tilt, 24);
   let w;
   let h;
   if (portrait) {
@@ -31,8 +35,9 @@ export function fitTable(wrap, table, { reserve = 150 } = {}) {
     w = Math.min(W - seatW - 8, (H - reserve) * ratio);
     h = w / ratio;
   } else {
-    const ratio = 2.0;
-    w = Math.min(W - seatW - 24, (H - reserve) * ratio);
+    const ratio = low ? 2.7 : simple() ? 2.0 : 1.82; // leaning back makes it look shallower
+    const room = simple() ? H - reserve * (low ? 0.6 : 1) : (H - reserve * (low ? 0.56 : 0.72)) / Math.cos((tilt * Math.PI) / 180);
+    w = Math.min((W - seatW - 24) * (simple() ? 1 : 0.9), room * ratio);
     h = w / ratio;
   }
   w = Math.max(w, 180);
@@ -40,6 +45,7 @@ export function fitTable(wrap, table, { reserve = 150 } = {}) {
   table.style.width = `${w}px`;
   table.style.height = `${h}px`;
   table.classList.toggle('portrait', portrait);
+  leanTable(wrap, table, portrait ? tilt * 0.66 : tilt);
   return { w, h, portrait };
 }
 

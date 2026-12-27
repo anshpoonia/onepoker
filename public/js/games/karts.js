@@ -6,7 +6,7 @@
 // passes positions on and referees, so it hardly has to do anything.
 import { $, esc, setHTML, storage } from '../util.js';
 import { simple } from '../look.js';
-import { webgl } from '../stage.js';
+import { reach, webgl } from '../stage.js';
 import { engine, sfx } from '../sound.js';
 import { matchHostButtons, plural } from '../match.js';
 import { CARS, CAR_IDS, Kart, PAINT, paintOf } from '../karts/kart.js';
@@ -41,8 +41,8 @@ export const meta = {
 };
 
 const ROOT_HTML = `
-  <div class="kt" id="kt">
-    <div class="kt-view" id="kt-view"></div>
+  <div class="kt bleed-box" id="kt">
+    <div class="kt-view reaches" id="kt-view"></div>
     ${HUD_HTML}
     <div class="kt-touch hidden" id="kt-touch">
       <div class="kt-steer" id="kt-steer" aria-label="Steer"><span>‹</span><i id="kt-knob"></i><span>›</span></div>
@@ -101,6 +101,7 @@ export function unmount() {
   D.ctl.close();
   D.engine.stop();
   D.view?.dispose();
+  document.body.classList.remove('bleeding');
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   D = null;
   ctx = null;
@@ -122,19 +123,21 @@ async function openView(flat = false) {
       view = new mod.View($('#kt-view'), { lost() { if (D === mine && turn === mine.opening) { ctx.toast('The 3D view stopped, so here is the simple one'); openView(true); } } });
     } catch (e) { console.warn('House of Karts: no 3D here', e); $('#kt-view canvas')?.remove(); view = null; }
   }
+  document.body.classList.toggle('bleeding', !!view);
   if (!view) {
     const mod = await import('../karts/flat.js');
     if (D !== mine || turn !== mine.opening) return;
     view = new mod.View($('#kt-view'));
   }
   D.view = view;
+  layout();
   D.drawn = 0;
   $('#kt-loading').classList.add('hidden');
   showScene();
 }
 
 export function onLook() { if (D && D.simple !== simple()) openView(); }
-export function layout() { D?.view?.resize(); if (D?.race && D.hud.race === D.race) D.hud.drawTrack(D.race.world); }
+export function layout() { const box = $('#kt-view')?.parentElement; if (box) reach(box); D?.view?.resize(); if (D?.race && D.hud.race === D.race) D.hud.drawTrack(D.race.world); }
 
 // ============================================================= one clock for everybody
 const mine = () => performance.now();

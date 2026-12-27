@@ -1,5 +1,5 @@
 // The same sky on a plain 2D canvas, for devices without WebGL 2 or for anyone
-// who prefers simple graphics. Same methods as scene.js, a lot less spectacle.
+// who prefers flat graphics. Same methods as scene.js, a lot less spectacle.
 const R = [0.24, 0.40, 0.56, 0.72, 0.88];
 const STAR = [0.12, 0.29, 0.45];
 const SIZE = { ore: 0.026, ice: 0.027, gas: 0.034, throne: 0.038 };

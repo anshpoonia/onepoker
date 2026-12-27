@@ -87,7 +87,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  P.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, chips: '.chip-ico', puck: '#dealer-btn' });
+  P.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, chips: '.chip-ico', puck: '#dealer-btn', seats: '#seats .seat', cards: { '#board .card': 'flat', '.seat-cards .card': 'seat' } });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
   document.body.classList.toggle('pk-keep', !!c.storage.get('felt.keepFolded', true));
   const slider = $('#raise-slider');
@@ -350,8 +350,9 @@ function renderTable(st) {
 
 // Where each bet lies. On a phone the table is too narrow for bets beside the
 // pot and the board, so those slide down below the cards, one under another.
-function betSpots(n, amounts) {
-  const spots = amounts.map((_, k) => seatPoint(k, n, P.portrait ? 0.5 : 0.58));
+function betSpots(n, amounts, seated) {
+  const lean = $('#table').lean?.tilt; // seen from a chair, cards lie further in, and your own stand in front of you
+  const spots = amounts.map((_, k) => seatPoint(k, n, P.portrait ? 0.5 : !lean ? 0.58 : k === 0 && seated ? 0.34 : 0.46));
   if (!P.portrait) return spots;
   const box = $('#table').getBoundingClientRect();
   const pc = (px) => (px / box.height) * 100;
@@ -371,7 +372,7 @@ function renderBets(st, ordered, hp, complete) {
   const n = ordered.length;
   const seen = new Set();
   const box = $('#bets');
-  const spots = betSpots(n, ordered.map((p) => (complete ? hp.get(p.id)?.won : hp.get(p.id)?.bet) || 0));
+  const spots = betSpots(n, ordered.map((p) => (complete ? hp.get(p.id)?.won : hp.get(p.id)?.bet) || 0), ordered[0]?.id === st.me);
   ordered.forEach((p, k) => {
     const x = hp.get(p.id);
     if (!x) return;

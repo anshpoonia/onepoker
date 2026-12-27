@@ -20,6 +20,7 @@ const PICK = {
 
 export const meta = {
   id: 'getaway',
+  wide: true, // the house wants the room
   title: 'Getaway',
   icon: '🚨',
   blurb: 'A heist where everyone moves at once. Sneak, grab or run — one shared alarm, and everybody\'s greed sets it off.',

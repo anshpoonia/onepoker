@@ -235,4 +235,4 @@ connected, the game freezes until someone is back.
 it in any Sovereign room, on any day: everyone taps the House they were leading, and the AI
 plays the rest. Edited or damaged files are refused.
 
-**Slow phone or old laptop?** Turn on **Simple graphics** in the Players tab. Same game, flat map.
+**Slow phone or old laptop?** Set **Graphics** in the Players tab to **Flat, no 3D**. Same game, flat map.

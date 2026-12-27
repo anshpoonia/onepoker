@@ -6,7 +6,7 @@ further down than anybody has ever been.
 
 You lead a small company. You have two scouts, a handful of kit and five days.
 
-![Day 4 in the lost city](images/cairn.jpg)
+![Day 3 in the lost city](images/cairn.jpg)
 
 ---
 
@@ -188,4 +188,4 @@ Tap anybody's name at the top to see everything they have. Tap your deck to see 
 - **Everybody has to leave?** The clock freezes, and starts again when someone comes back. On a free
   host, a new version or a restart can clear a room, so save a long game first.
 - **Robots don't cheat.** They never see your cards or what's next in any pile.
-- **Slow device?** *Simple graphics* in the Players tab swaps the 3D city for a drawn one.
+- **Slow device?** *Graphics* in the Players tab goes from *Best* down to *Light* and *Flat, no 3D*. On *Auto* it eases off by itself.

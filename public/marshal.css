@@ -47,7 +47,9 @@
   box-shadow: inset 0 0 0 1px rgb(var(--gold-rgb) / .28), inset 0 0 70px rgb(0 0 0 / .35);
 }
 .ma-map:active { cursor: grabbing; }
-.ma-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ma-land { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.ma-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.bleeding .ma-map { overflow: visible; background: none; box-shadow: none; border-radius: 0; }
 .ma-marks { pointer-events: none; }
 .ma-under { fill: rgb(0 0 0 / .42); }
 .ma-lands path { fill: var(--c); stroke: rgb(0 0 0 / .5); stroke-width: 1.3; stroke-linejoin: round; transition: fill .45s ease, opacity .2s; cursor: pointer; }
@@ -95,8 +97,8 @@
 .ma-map.fx .ma-lands path.can { stroke: rgb(var(--gold-rgb) / .7); }
 .ma-map.fx .ma-lands path.hit, .ma-map.fx .ma-lands path.to, .ma-map.fx .ma-lands path.can:hover { stroke: var(--bright); }
 .ma-map.fx .ma-lands path.from { stroke: var(--gold); }
-.ma-map.fx .ma-lines { stroke: rgb(0 0 0 / .34); }
-.ma-map.fx .ma-lines.wide { stroke: rgb(0 0 0 / .5); }
+.ma-map.fx .ma-lines { stroke: rgb(20 12 8 / .42); stroke-width: 1.5; }
+.ma-map.fx .ma-lines.wide { stroke: rgb(20 12 8 / .6); stroke-width: 3; }
 .ma-map.fx .badge, .ma-map.fx .name { translate: 0 calc(var(--s) * 1.15); }
 
 .ma-zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 2px; padding: 3px; border-radius: 12px; background: rgb(var(--bg-rgb) / .66); }

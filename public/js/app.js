@@ -8,7 +8,7 @@ import { $, $$, esc, hue, initials, storage, setHTML, miniCard, miniBid } from '
 import { fieldsHTML, readFields, writeFields } from './forms.js';
 import { GAMES, byId } from './games/index.js';
 import { ICONS } from './icons.js';
-import { applyLook, onLook, setLook, simple, setSimple, swatchesHTML } from './look.js';
+import { GRAPHICS, applyLook, graphics, onLook, setGraphics, setLook, swatchesHTML } from './look.js';
 import { open3D } from './stage.js';
 
 // ===================================================================== state
@@ -60,6 +60,7 @@ const ctx = {
   // Bring up one of the side panel's tabs (opening the panel on small screens).
   openTab(tab) {
     selectTab(tab);
+    showDrawer(true, false);
     $('#drawer').classList.add('open');
   },
   setGiveOpen(id) {
@@ -197,8 +198,8 @@ function showLanding(message) {
 function showHero() {
   clearTimeout(S.heroT);
   S.heroT = setTimeout(() => {
-    if (!S.hero && !$('#landing').classList.contains('hidden')) { S.hero = open3D($('#hero'), 'still'); S.hero.sync(); }
-  }, 250);
+    if (!S.hero && !$('#landing').classList.contains('hidden')) { S.hero = open3D($('#hero'), 'shelf'); S.hero.sync({ game: S.pick }); }
+  }, 60);
 }
 
 function showGame() {
@@ -218,6 +219,7 @@ function mountGame(id) {
   S.modId = id;
   document.body.dataset.game = id;
   useStyles(id);
+  showDrawer(drawerFirst(), false);
   mod.mount(ctx);
   // Some games add a tab of their own to the side panel (Poker's hand rankings).
   $('#tab-game').textContent = mod.extraTab?.label || '';
@@ -250,10 +252,14 @@ function renderPicker() {
   setHTML($('#game-picker'), games.map((g) => `
     <button type="button" class="game-card${g.id === S.pick ? ' on' : ''}" data-pick="${g.id}" aria-pressed="${g.id === S.pick}">
       <span class="gc-icon">${ICONS[g.id]}</span>
-      <span class="gc-text"><span class="gc-title">${esc(g.title)}</span><span class="gc-meta">${esc(g.players)}</span></span>
+      <span class="gc-title">${esc(g.title)}</span>
     </button>`).join(''));
   const meta = byId[S.pick].meta;
-  $('#game-blurb').textContent = meta.blurb;
+  if ($('#game-title').textContent !== meta.title) { // the words come in afresh with each game
+    for (const [id, text] of [['#game-title', meta.title], ['#game-who', meta.players], ['#game-blurb', meta.blurb]]) { const el = $(id); el.textContent = text; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
+    $('.game-card.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }
+  S.hero?.sync({ game: S.pick });
   const box = $('#host-fields');
   if (box.dataset.game !== meta.id) {
     box.dataset.game = meta.id;
@@ -443,7 +449,7 @@ function renderDrawer(st) {
 function renderLook() {
   setHTML($('#landing-looks'), swatchesHTML());
   setHTML($('#prefs-look'), `${swatchesHTML()}
-    <label class="check"><input type="checkbox" data-pref="simple" ${simple() ? 'checked' : ''}><span>Simple graphics (no 3D)</span></label>`);
+    <label class="gfx"><span>Graphics</span><select data-pref="graphics" title="Auto eases off by itself if this device can't keep up">${GRAPHICS.map(([k, t]) => `<option value="${k}" ${graphics() === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`);
 }
 
 // Games with private channels (Mafia) describe where you can talk right now.
@@ -571,6 +577,13 @@ function renderHost(st) {
 }
 
 // ----------------------------------------------------------------- modal
+/** A handful of paper thrown over the final result. The stylesheet makes it fall. */
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return '';
+  const r = (a, b) => (a + Math.random() * (b - a)).toFixed(2);
+  const bits = Array.from({ length: 70 }, (_, i) => `<i style="--x:${r(0, 100)}vw;--w:${r(-14, 14)}vw;--r:${r(-900, 900)}deg;--t:${r(2.6, 5.2)}s;--d:${r(0, 1.1)}s;--c:var(${['--gold', '--felt1', '--good', '--info', '--bright'][i % 5]})"></i>`);
+  return `<div class="confetti" aria-hidden="true">${bits.join('')}</div>`;
+}
 function renderModal(st) {
   const over = st.room.status === 'over';
   const o = over ? S.mod.overModal(st) : null;
@@ -585,6 +598,8 @@ function renderModal(st) {
         <button class="btn ghost" data-act="leave">Leave</button>
       </div>
       ${switches ? `<div class="modal-switch"><p class="hint">Or play something else</p><div class="switch-row">${switches}</div></div>` : ''}`);
+    $('.confetti')?.remove();
+    $('#modal').insertAdjacentHTML('beforeend', confetti());
   } else if (!over && S.modal === 'over') {
     closeModal();
   }
@@ -623,9 +638,22 @@ function showReaction(pid, emoji) {
   setTimeout(() => el.remove(), 2500);
 }
 
+/** Games with a whole country to look at start with the side panel tucked away, unless the screen is huge. */
+const drawerKey = () => (S.mod?.meta.wide ? 'felt.drawer.wide' : 'felt.drawer');
+const drawerFirst = () => storage.get(drawerKey(), innerWidth >= (S.mod?.meta.wide ? 1800 : 1360));
+/** On small screens, and always in House of Karts, the side panel slides in over the game instead. */
+const slides = () => innerWidth < 1100 || S.modId === 'karts';
+/** The side panel, on screens wide enough to keep it beside the game. */
+function showDrawer(on, remember = true) {
+  $('#game').classList.toggle('no-drawer', !on);
+  if (remember) storage.set(drawerKey(), on);
+  if (on) { S.unread = 0; $('#unread')?.classList.add('hidden'); }
+  setTimeout(layout, 320); // once it has finished sliding
+  layout();
+}
+
 function drawerVisible() {
-  const el = $('#drawer');
-  return el.classList.contains('open') || (window.innerWidth >= 1100 && getComputedStyle(el).position !== 'fixed'); // House of Karts keeps it tucked away
+  return slides() ? $('#drawer').classList.contains('open') : !$('#game').classList.contains('no-drawer');
 }
 function currentTab() {
   return $('.tab.active')?.dataset.tab;
@@ -725,7 +753,7 @@ function bindUI() {
   document.addEventListener('pointerdown', unlock, { once: true });
   document.addEventListener('change', (e) => {
     const pref = e.target.dataset?.pref;
-    if (pref === 'simple') setSimple(e.target.checked);
+    if (pref === 'graphics') setGraphics(e.target.value);
     else if (pref) S.mod?.onPref?.(pref, e.target.checked);
   });
   onLook(() => { renderLook(); S.mod?.onLook?.(); });
@@ -772,10 +800,12 @@ function bindUI() {
   $('#btn-leave').addEventListener('click', confirmLeave);
   $('#btn-sound').addEventListener('click', () => { setMuted(!isMuted()); unlock(); if (S.st) renderTop(S.st); if (!isMuted()) sfx.chip(); });
   $('#btn-drawer').addEventListener('click', () => {
+    if (!slides()) { showDrawer($('#game').classList.contains('no-drawer')); return; }
     $('#drawer').classList.add('open');
     if (currentTab() === 'log') { S.unread = 0; updateUnread(); }
   });
-  $('#btn-drawer-close').addEventListener('click', () => $('#drawer').classList.remove('open'));
+  $('#btn-drawer-close').addEventListener('click', () => { if (!slides()) showDrawer(false); else $('#drawer').classList.remove('open'); });
+  showDrawer(drawerFirst(), false);
 
   $('#chat-form').addEventListener('submit', (e) => {
     e.preventDefault();

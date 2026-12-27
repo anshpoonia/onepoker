@@ -3,6 +3,8 @@
 Tycoon is a property-trading game. Roll, move around India, buy cities, collect whole states,
 build, and bankrupt your friends.
 
+![The board, with towers going up behind the squares](images/tycoon.jpg)
+
 There are two sets of rules, and the host picks one:
 
 - **Classic** (the default): the way everybody knows. Properties are bought and traded whole, a full

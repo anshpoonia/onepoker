@@ -4,6 +4,8 @@
 import { $, esc, hue, initials, setHTML, dieHTML } from '../util.js';
 import { sfx } from '../sound.js';
 import { open3D } from '../stage.js';
+import { leanSquare, leanTable } from '../lens.js';
+import { simple } from '../look.js';
 import { matchHostButtons, plural } from '../match.js';
 
 const COLORS = ['#cf7068', '#7ba3c4', '#8ab07f', '#dcb65f', '#a78abf', '#d3925d', '#69aba2', '#cb8aa0'];
@@ -14,6 +16,7 @@ const $m = (n) => `${n < 0 ? '-' : ''}₹${Math.abs(Number(n || 0)).toLocaleStri
 
 export const meta = {
   id: 'tycoon',
+  wide: true, // the board wants the room
   title: 'Tycoon',
   icon: '🏙️',
   blurb: 'India edition: roll the dice, buy Mumbai, Bengaluru and Kolkata, collect whole states, build, mortgage, trade, and bankrupt your friends. Classic rules, or turn every city into a company with shares.',
@@ -68,7 +71,8 @@ export function mount(c) {
   c.root.innerHTML = ROOT_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  D.fx = open3D($('#ty-boardbox'), 'mirror', { above: true, watch: true, dice: '.ty-dice .die', tokens: '.ty-cell .tok', track: '#ty-c', laps: 40 });
+  D.fx = open3D($('#ty-boardbox'), 'tycoon', { watch: true, dice: '.ty-dice .die', tokens: '.ty-cell .tok', track: '#ty-c', laps: 40 });
+  c.root.querySelector('.ty-wrap').addEventListener('scroll', () => syncFx(), { passive: true }); // on a phone the page scrolls, and the board with it
   $('#ty-overlay').addEventListener('input', onOverlayInput);
   $('#ty-overlay').addEventListener('click', (e) => { if (e.target.id === 'ty-overlay') closeOverlay(); });
 }
@@ -207,6 +211,7 @@ export function render(st) {
   if (!D.built) buildBoard();
   renderBoard(st);
   renderCenter(st);
+  syncFx();
   renderPlayers(st);
   renderTabs(st);
   renderPane(st);
@@ -270,6 +275,17 @@ function renderBoard(st) {
     const s = space(i);
     el.className = `ty-cell s-${sideOf(i)} k-${s.k}${D.sel === i ? ' sel' : ''}${m.pending_buy === i ? ' for-sale' : ''}${m.auction?.prop === i ? ' auctioned' : ''}${D.landed && D.landed.i === i && Date.now() - D.landed.at < 1500 ? ' landed' : ''}`;
   }
+}
+
+/** What the model city needs to know: the squares, and what has been built where, by whom. */
+function syncFx() {
+  if (!D?.fx || !D.st) return;
+  const B = board();
+  const m = live(D.st);
+  if (!B?.spaces) return;
+  const lots = {};
+  if (m) for (const [i, pr] of Object.entries(m.props)) lots[i] = { level: pr.level, mort: !!pr.mortgaged, own: Object.entries(pr.shares).filter(([h, n]) => h !== 'bank' && n).sort((a, b) => b[1] - a[1]).map(([h]) => colorOf(h)) };
+  D.fx.sync({ spaces: B.spaces.map((s) => ({ k: s.k, d: s.d, g: s.g != null ? B.groups[s.g].color : null })), lots });
 }
 
 function renderCenter(st) {
@@ -737,11 +753,16 @@ export function layout() {
   const box = $('#ty-boardbox');
   const b = $('#ty-board');
   if (!box || !b) return;
-  const size = Math.max(280, Math.floor(Math.min(box.clientWidth, box.clientHeight)));
+  // leaning back makes it look shallower, so it can be bigger
+  const lean = simple() ? 0 : innerWidth < 900 ? 24 : 38;
+  const fit = lean ? leanSquare(box, lean, 22) : { size: Math.floor(Math.min(box.clientWidth, box.clientHeight)), up: 0 };
+  const size = Math.max(280, fit.size);
   b.style.width = `${size}px`;
   b.style.height = `${size}px`;
   b.classList.toggle('small', size < 620);
   b.classList.toggle('tiny', size < 460);
+  leanTable(box, b, lean, fit.up);
+  syncFx();
 }
 
 // ===================================================================== input

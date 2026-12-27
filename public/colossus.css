@@ -47,7 +47,10 @@
   box-shadow: inset 0 0 0 1px rgb(var(--gold-rgb) / .28), inset 0 0 80px rgb(0 0 0 / .4);
 }
 .co-map:active { cursor: grabbing; }
-.co-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.co-land { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.co-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.bleeding .co-map { overflow: visible; background: none; box-shadow: none; border-radius: 0; }
+.bleeding .co-mat { z-index: 2; }
 .co-ground path { stroke: rgb(0 0 0 / .28); stroke-width: 1.4; }
 .co-ground .field { fill: #b59a52; } .co-ground .hills { fill: #857a72; } .co-ground .woods { fill: #596b45; } .co-ground .bog { fill: #6d6144; }
 .co-ground .village { fill: #a98563; } .co-ground .lake { fill: #4d6f7a; } .co-ground .heart { fill: #7d6852; }
@@ -103,7 +106,9 @@
 
 /* with the 3D country underneath, the flat drawing keeps only its marks */
 .co-map.fx :is(.co-ground, .co-river, .co-stations, .co-home > path, .co-bld, .co-stranger, .flat) { display: none; }
-.co-map.fx #co-owned path { stroke-width: 3.5; opacity: .85; }
+.co-map.fx #co-owned path { stroke-width: 3; opacity: .95; }
+.co-map.fx .co-hits path[class=""] { stroke: rgb(255 246 220 / .15); stroke-width: 1.2; }
+.co-map.fx .co-hits path[class=""]:hover { stroke: rgb(255 246 220 / .6); }
 
 .co-zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 2px; padding: 3px; border-radius: 12px; background: rgb(var(--bg-rgb) / .66); }
 .co-zoom .icon-btn { width: 34px; height: 34px; font-size: 18px; }

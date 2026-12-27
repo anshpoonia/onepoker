@@ -3,6 +3,8 @@
 import { $, esc, hue, initials, setHTML, cardHTML, fmt } from '../util.js';
 import { setRing } from '../table.js';
 import { sfx } from '../sound.js';
+import { leanTable } from '../lens.js';
+import { simple } from '../look.js';
 import { open3D } from '../stage.js';
 import { verifyCommitment } from '../fair.js';
 import { matchHostButtons, plural } from '../match.js';
@@ -78,7 +80,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'rect', watch: true });
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'rect', watch: true, mood: 'study', sides: true, cards: { '#br-trick .card, .br-dummy .card': 'flat' } });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
 }
 
@@ -554,9 +556,11 @@ export function layout() {
   let h;
   if (portrait) { w = W - 8; h = Math.min(H - 8, w * 1.25); }
   else { h = H - 12; w = Math.min(W - 12, h * 1.7); h = Math.min(h, w / 1.25); }
+  if (!simple() && !portrait) { w = Math.min(W * 0.8, h * 1.62); h = Math.min((H - 96) / Math.cos(0.54), w / 1.36); } // leaning back makes it look shallower
   table.style.width = `${Math.max(260, w)}px`;
   table.style.height = `${Math.max(260, h)}px`;
   table.classList.toggle('portrait', portrait);
+  leanTable(wrap, table, portrait ? 16 : 31);
 }
 
 // ----------------------------------------------------------------- input

@@ -75,7 +75,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, pile: '.pile-cards' });
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'oval', watch: true, pile: '.pile-cards', seats: '#seats .seat', cards: { '.table .card:not(.mini, .pile-cards *, .seat *)': 'flat' } });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
   $('#bz-pill-fair').addEventListener('click', () => {
     const m = D.st?.match;

@@ -139,6 +139,8 @@ button.sv-row { cursor: pointer; } button.sv-row:hover { background: rgba(255, 2
 
 /* ------------------------------------------------------------ the dock */
 body[data-game=sovereign] .dock { padding: 8px 10px calc(10px + var(--safe-b)); background: #090a14; border-top: 1px solid rgba(170, 180, 255, .12); }
+body[data-game=sovereign].bleeding .dock { background: linear-gradient(rgb(6 7 16 / 0), rgb(6 7 16 / .72) 40%, rgb(6 7 16 / .9)); border-color: transparent; }
+body[data-game=sovereign].bleeding .topbar { background: linear-gradient(rgb(6 7 16 / .8), rgb(6 7 16 / 0)); }
 .sv-dock { --soft: #a5abc6; --edge: rgba(170, 180, 255, .16); max-width: 1000px; margin: 0 auto; display: flex; gap: 14px; align-items: center; min-height: 48px; }
 .sv-cards { flex: 1 1 520px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .sv-cmd { position: relative; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--edge); background: linear-gradient(180deg, #1c1d33, #131425); cursor: pointer; transition: transform .1s, border-color .15s; }

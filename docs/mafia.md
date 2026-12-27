@@ -11,6 +11,8 @@ how they vote, and who's a good liar.
 On Felt nobody has to sit out as the narrator. The site deals the roles, runs the
 night, announces the deaths, counts the votes and keeps every secret.
 
+![Night in the village](images/mafia.jpg)
+
 ---
 
 ## The short version

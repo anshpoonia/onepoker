@@ -1,15 +1,42 @@
 // The four tables of House of Karts and everything standing on them.
 import { T, paint } from './stage.js';
+import { Heap } from './heap.js';
+import { clock, craft, noiseBlock } from './craft.js';
+import { TREES, cottage } from './land.js';
 import { SHOULDER, wrap } from '../karts/world.js';
 import { BRASS, cardBack, cardFace, cardGeometry, chipGeometry, chipMaterials, dieGeometry, dieMaterials, drawSuit, flat, INK, IVORY, lathe, mat, PAWN, RED } from './karts_kit.js';
 
 const TAU = Math.PI * 2;
 export const THEMES = {
   cards: { sky: '#1c1013', fog: [110, 330], ground: '#5b1f2c', ground2: '#4a1722', road: '#3a3233', edge: BRASS, rail: '#5a3a28', rail2: BRASS, kerb: ['#8f2c3e', IVORY], shoulder: '#6d2a38', bank: '#4f1a26', hemi: ['#fff0dc', '#5a2a30', 1.5], sun: ['#ffe2b8', 2.5], dust: '#c9a9a0' },
-  study: { sky: '#2a201a', fog: [120, 360], ground: '#6b4a35', ground2: '#5c3e2c', road: '#d8cbb2', edge: '#a5303f', rail: '#7a6a5c', rail2: BRASS, kerb: ['#3d5a80', IVORY], shoulder: '#b6a283', bank: '#8f7a62', hemi: ['#fff3e0', '#6b4f3c', 1.35], sun: ['#ffe9c8', 1.9], dust: '#e8dcc6' },
-  garden: { sky: '#141c1e', fog: [90, 300], ground: '#47573a', ground2: '#3b4a31', road: '#8f8776', edge: '#cfc6b0', rail: '#5f6a4e', rail2: '#cfc6b0', kerb: ['#71834e', IVORY], shoulder: '#6b7050', bank: '#4c5c3d', hemi: ['#cfdcec', '#3a4a30', 1.35], sun: ['#dfe6ff', 1.9], dust: '#b9b79a' },
+  study: { sky: '#2a201a', fog: [120, 360], ground: '#6b4a35', ground2: '#5c3e2c', road: '#c4b79d', edge: '#a5303f', rail: '#7a6a5c', rail2: BRASS, kerb: ['#3d5a80', IVORY], shoulder: '#b6a283', bank: '#8f7a62', hemi: ['#fff3e0', '#6b4f3c', 0.95], sun: ['#ffe9c8', 2.2], dust: '#e8dcc6' },
+  garden: { film: { shadowTint: [0.9, 0.96, 1.16], lightTint: [1.04, 1, 0.94], glow: 0.11 }, sky: '#16233a', fog: [70, 330], ground: '#47573a', ground2: '#3b4a31', road: '#68665f', edge: '#cfc6b0', rail: '#5f6a4e', rail2: '#cfc6b0', kerb: ['#71834e', IVORY], shoulder: '#6b7050', bank: '#4c5c3d', hemi: ['#9db4e0', '#2f4030', 1.15], sun: ['#cdd9ff', 2.1], dust: '#b9b79a' },
   wheel: { sky: '#150e10', fog: [110, 320], ground: '#4a5b3c', ground2: '#3e4e32', road: '#3a2a22', edge: BRASS, rail: '#4b2f20', rail2: BRASS, kerb: [RED, IVORY], shoulder: '#4b2f20', bank: '#4b2f20', hemi: ['#fff0dc', '#4a3428', 1.6], sun: ['#ffe2b8', 2.5], dust: '#c9b9a0' },
 };
+
+// What's beyond the table: a big dim room with the lamps on, out of focus, or a clear night over the garden.
+const DOME_V = 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p.xyww; }';
+const DOME_F = `precision highp float; precision highp sampler3D; varying vec3 d; uniform vec3 uFog, uTop, uGlow; uniform float uNight, uTime; uniform sampler3D uNoise;
+float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+float f(vec3 p){ return texture(uNoise, p * 4. / 48.).g; }
+void main(){ vec3 n = normalize(d); float e = n.y, a = atan(n.x, n.z) / 6.28318 + .5; vec3 c;
+  if (uNight > .5) {
+    c = mix(uFog * 1.5, uTop, pow(clamp(e * 1.5, 0., 1.), .5));
+    float band = exp(-pow(dot(n, normalize(vec3(.5, .35, -.62))) * 3.4, 2.)); float mw = f(n * 7.) * f(n * 17. + 3.);
+    c += vec3(.20, .22, .34) * band * mw * 1.7 * smoothstep(.02, .3, e);
+    float cl = smoothstep(.48, .8, f(vec3(n.xz / max(.12, e + .1) * 1.4 + uTime * .006, 2.))) * smoothstep(.03, .2, e) * (1. - smoothstep(.5, .9, e)); c = mix(c, vec3(.20, .23, .32), cl * .5);
+    float hills = .035 + .06 * f(vec3(a * 22., .5, .5)) + .035 * f(vec3(a * 70., 1.5, .5)); c = mix(c, uFog * .55, smoothstep(hills + .004, hills - .004, e));
+  } else {
+    c = mix(uFog * 1.15, uTop, smoothstep(0., .8, e));
+    float k = a * 34., s = floor(k), u = fract(k); float bay = step(.28, h(vec2(floor(a * 8.5), 4.)));   // bookcases, some of the way round
+    float shelf = fract(e * 15.), book = h(vec2(floor(a * 460.), floor(e * 15.))); vec3 spine = mix(vec3(.30, .10, .08), mix(vec3(.10, .16, .15), vec3(.34, .25, .12), h(vec2(book, 2.))), h(vec2(book, 1.)));
+    float inside = smoothstep(.03, .09, u) * smoothstep(.97, .91, u) * smoothstep(.10, .22, shelf) * smoothstep(1.02 - book * .25, .92 - book * .25, shelf) * smoothstep(.05, .09, e) * smoothstep(.60, .52, e);
+    c = mix(c, spine * .26, inside * bay * .85);
+    float w = fract(a * 8.5) - .5; float win = (1. - bay) * smoothstep(.30, .27, abs(w)) * smoothstep(.06, .09, e) * smoothstep(.52, .49, e); float bars = max(smoothstep(.018, .008, abs(w)), smoothstep(.012, .005, abs(e - .3))); c = mix(c, vec3(.13, .18, .30) * (.7 + e), win * (1. - bars * .8));
+    float lamp = 0.; for (int i = 0; i < 9; i++) { float q = (float(i) + .5) / 9. + .03 * h(vec2(float(i), 7.)); vec2 p = vec2((fract(a - q + .5) - .5) * 5.6, e - .16 - .13 * h(vec2(float(i), 3.))); lamp += exp(-dot(p, p) * 260.) * 1.7 + exp(-dot(p, p) * 16.) * .13; } c += uGlow * lamp;
+  }
+  c = mix(uFog, c, smoothstep(.0, uNight > .5 ? .03 : .07, e));
+  gl_FragColor = vec4(c, 1.); }`;
 
 function seeded(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 
@@ -147,6 +174,35 @@ export class Scenery {
     ground.receiveShadow = true;
     if (world.kind === 'race') { g.add(ground); this.circuit(); } else { ground.position.y = -3.2; g.add(ground); this.wheel(); }
     this[`dress_${this.theme}`]();
+    const night = this.theme === 'garden';
+    const col = (x) => new T.Color(x);
+    this.sky = new T.Mesh(new T.SphereGeometry(600, 48, 32), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, vertexShader: DOME_V, fragmentShader: DOME_F, uniforms: { uFog: { value: col(this.c.sky) }, uTop: { value: col(night ? '#070b1c' : '#0a0606') }, uGlow: { value: col({ cards: '#ffb070', study: '#ffc98c', wheel: '#ffb274' }[this.theme] || '#ffffff') }, uNight: { value: night ? 1 : 0 }, uTime: clock, uNoise: { value: noiseBlock() } } }));
+    this.sky.renderOrder = -10;
+    this.sky.frustumCulled = false;
+    this.add(this.sky);
+  }
+
+  /** Models from the other games' workshop (they're built z-up), many at a time. */
+  grown(build, items, size = 1, cast = true) {
+    const h = new Heap();
+    build(h);
+    this.stuff ||= craft({ envMapIntensity: 0.5, damp: 0.4, glow: 2.4 });
+    return this.add(copies(h.geometry(), this.stuff, items.map((p) => ({ ...p, tilt: -Math.PI / 2, s: (p.s || 1) * size })), cast));
+  }
+
+  /** The padded rail round a card table, with brass studs. */
+  tableRail(rx, rz, y = 0) {
+    const pts = [];
+    for (let i = 0; i <= 120; i++) { const a = (i / 120) * TAU; const [c, d] = [Math.cos(a), Math.sin(a)]; pts.push(new T.Vector3(Math.sign(c) * Math.abs(c) ** 0.62 * rx, y, Math.sign(d) * Math.abs(d) ** 0.62 * rz)); }
+    const path = new T.CatmullRomCurve3(pts.slice(0, -1), true);
+    const pad = new T.Mesh(new T.TubeGeometry(path, 200, 13, 16, true), mat('#4a2a20', { roughness: 0.5, envMapIntensity: 0.9, grain: [2.2, 0.09, 0.22] }));
+    pad.scale.y = 0.8;
+    pad.receiveShadow = true;
+    const trim = new T.Mesh(new T.TubeGeometry(path, 200, 1.1, 8, true), mat(BRASS, { metalness: 0.85, roughness: 0.3, grain: null }));
+    trim.scale.set(0.944, 1, 0.93);
+    trim.position.y = 1.6;
+    const studs = path.getSpacedPoints(150).slice(1).map((p) => ({ x: p.x * 0.968, y: 5.2 + y, z: p.z * 0.96 }));
+    this.add(pad, trim, copies(new T.SphereGeometry(0.85, 12, 8), mat(BRASS, { metalness: 0.9, roughness: 0.25, grain: null }), studs, false));
   }
 
   add(...o) { this.group.add(...o); return o[0]; }
@@ -490,8 +546,9 @@ export class Scenery {
     for (const p of this.spots(6, 4.5, { near: 40 })) { const s = this.rand(4, 7); dice.push({ ...p, y: s / 2 - 0.1, s, tilt: Math.floor(this.rng() * 4) * (Math.PI / 2) }); }
     this.taken.push([b.x, b.z, 10]);
     this.add(copies(dieGeometry(), dieMaterials(), dice.filter((_, i) => i % 3 !== 2)), copies(dieGeometry(), dieMaterials('#8f2c3e', IVORY), dice.filter((_, i) => i % 3 === 2)));
-    this.chipStacks(34, 34);
-    this.looseCards(20, 60);
+    this.chipStacks(46, 40);
+    this.looseCards(26, 80);
+    this.tableRail(262, 214);
     // tumblers
     const glass = lathe([[0, 0.3], [2.6, 0.3], [2.6, 0], [3.1, 0], [3.4, 8.4], [3.2, 8.4], [2.9, 0.8], [0, 0.8]], 28);
     const whisky = new T.CylinderGeometry(3.05, 2.88, 3, 28);
@@ -529,6 +586,11 @@ export class Scenery {
     this.add(copies(new T.PlaneGeometry(13, 17), flat('#fff', { map: sheet }), this.spots(16, 7, { near: 70, gap: -4 }).map((p, i) => ({ ...p, y: 0.01 + i * 0.004, tilt: -Math.PI / 2 })), false));
     this.lamp(this.spots(2, 8, { near: 24 }));
     this.room('#ffdca8');
+    // the back of the desk: a long row of very large books
+    const row = [];
+    for (let i = 0; i < 92; i++) { const a = (i / 92) * TAU; const [c_, d] = [Math.cos(a), Math.sin(a)]; row.push({ x: Math.sign(c_) * Math.abs(c_) ** 0.6 * 268, y: 0, z: Math.sign(d) * Math.abs(d) ** 0.6 * 224, h: Math.atan2(-c_, -d) + this.rand(-0.05, 0.05), s: [this.rand(9, 15), this.rand(26, 48), 20], color: ['#7c2836', '#2f4a66', '#5f7040', '#a0793c', '#4a3048', '#7a4a30', '#34504a'][Math.floor(this.rng() * 7)] }); }
+    this.add(copies(new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat('#fff', { roughness: 0.6, grain: [1.2, 0.05, 0.3] }), row, false));
+    this.add(copies(new T.BoxGeometry(1.02, 0.03, 1.02).translate(0, 0.5, 0), mat(BRASS, { metalness: 0.8, roughness: 0.35, grain: null }), row.flatMap((b) => [0.22, 0.3, 0.74].map((k) => ({ ...b, color: null, y: b.s[1] * (k - 0.5) }))), false));
   }
 
   lamp(at) {
@@ -552,13 +614,24 @@ export class Scenery {
     this.houseOfCards(c.x, c.z, 1.1, 3);
     // grass, pebbles, mushrooms
     const blade = new T.ConeGeometry(0.16, 1.7, 4).translate(0, 0.8, 0);
-    const tufts = this.spots(150, 1, { near: 50 }).flatMap((p) => Array.from({ length: 5 }, () => ({ x: p.x + this.rand(-0.8, 0.8), z: p.z + this.rand(-0.8, 0.8), h: this.rng() * 6, tilt: this.rand(-0.3, 0.3), roll: this.rand(-0.3, 0.3), s: this.rand(0.8, 1.9), color: ['#6f8450', '#86995e', '#59703f'][Math.floor(this.rng() * 3)] })));
+    const tufts = this.spots(620, 0.6, { near: 58, gap: -0.5 }).flatMap((p) => Array.from({ length: 6 }, () => ({ x: p.x + this.rand(-0.8, 0.8), z: p.z + this.rand(-0.8, 0.8), h: this.rng() * 6, tilt: this.rand(-0.3, 0.3), roll: this.rand(-0.3, 0.3), s: this.rand(0.8, 1.9), color: ['#6f8450', '#86995e', '#59703f'][Math.floor(this.rng() * 3)] })));
     this.add(copies(blade, flat('#fff'), tufts, false));
     this.add(copies(new T.IcosahedronGeometry(1, 1), mat('#fff', { roughness: 0.9 }), this.spots(80, 1.4, { near: 40 }).map((p) => ({ ...p, y: 0.2, s: [this.rand(0.6, 2.4), this.rand(0.4, 1.1), this.rand(0.6, 2)], color: ['#8f8776', '#a39b88', '#77705f'][Math.floor(this.rng() * 3)] }))));
     const at = this.spots(26, 2.4, { near: 34 }).map((p) => ({ ...p, s: this.rand(0.7, 2.1) }));
     this.add(copies(lathe([[0, 0], [0.62, 0], [0.5, 0.5], [0.4, 1.6], [0.5, 2.6], [0, 2.6]], 12), mat(IVORY), at));
     const cap = lathe([[0.3, -0.1], [1.7, -0.15], [1.85, 0.12], [1.5, 0.8], [0.8, 1.3], [0, 1.45]], 18);
     this.add(copies(cap, mat('#fff', { roughness: 0.5, side: T.DoubleSide }), at.map((p, i) => ({ ...p, y: 2.4 * p.s, color: ['#8f2c3e', '#c76a45', '#a5303f'][i % 3] }))));
+    // flowers as tall as houses, ferns, and at the end of the lawn a fence, trees and somebody's window
+    const flower = (tone, heart) => (h) => { h.rod([0, 0, 0], [0.5, 0, 9], 0.34, 0.24, 'leaf:#5f8a45', 6).ball(1.7, 0, 3.4, 1.5, 'leaf:#6a9a4c', [1.3, 0.5, 0.2], [0, -0.6, 0.3], 1).ball(-1.5, 0.2, 5, 1.4, 'leaf:#5f8f48', [1.3, 0.5, 0.2], [0, 0.6, 2.7], 1); for (let i = 0; i < 11; i++) { const a = (i / 11) * TAU; h.ball(0.5 + Math.cos(a) * 1.7, Math.sin(a) * 1.7, 9.4, 1.25, `leaf:${tone}`, [1.25, 0.48, 0.2], [0, -0.28, a], 1); } h.ball(0.5, 0, 9.6, 1.05, `leaf:${heart}`, [1, 1, 0.55], undefined, 2); };
+    const beds = this.spots(120, 1.8, { near: 60 }).map((p) => ({ ...p, s: this.rand(0.6, 1.5) }));
+    [['#f4efe2', '#f0b83c'], ['#d8566a', '#f6d27a'], ['#8a78d0', '#f4e6b0'], ['#f0a04a', '#7a3a24']].forEach(([a, b], i) => this.grown(flower(a, b), beds.filter((_, k) => k % 4 === i)));
+    this.grown((h) => { for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; h.rod([0, 0, 0], [Math.cos(a) * 2, Math.sin(a) * 2, 3.6], 0.16, 0.1, 'leaf:#4a6f3a', 4); for (let k = 0; k < 4; k++) h.ball(Math.cos(a) * (0.9 + k * 0.72), Math.sin(a) * (0.9 + k * 0.72), 1.9 + k * 0.8 - k * k * 0.12, 0.72 - k * 0.1, 'leaf:#5c8547', [1.4, 0.75, 0.25], [0, -0.7 + k * 0.3, a], 0); } }, this.spots(70, 2.4, { near: 60 }).map((p) => ({ ...p, s: this.rand(0.8, 1.8) })));
+    const round = (n, rx, rz, j = 0) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU; return { x: Math.cos(a) * rx + this.rand(-j, j), z: Math.sin(a) * rz + this.rand(-j, j), h: -a - Math.PI / 2 }; });
+    const pale = round(300, 214, 176);
+    this.add(copies(new T.BoxGeometry(3, 20, 0.8).translate(0, 10, 0), mat('#cfd2cc', { roughness: 0.8 }), pale), copies(new T.ConeGeometry(2.1, 2.6, 4).rotateY(Math.PI / 4).scale(1, 1, 0.28).translate(0, 21.2, 0), mat('#cfd2cc'), pale, false), copies(new T.BoxGeometry(4.6, 1.6, 0.8), mat('#c2c6c0'), pale.flatMap((p) => [5, 15].map((y) => ({ ...p, y }))), false));
+    this.grown((h) => TREES.oak(h), round(34, 268, 230, 22), 5.6, false);
+    this.grown((h) => TREES.fir(h), round(22, 300, 262, 24), 5.2, false);
+    this.grown((h) => h.put(cottage(1, 'brick:#8a5a48', 'slate:#4a4448'), new T.Matrix4()), [{ x: -120, z: -262, h: 0.35 }, { x: 232, z: 148, h: -2.2 }], 7.5, false);
     // chessmen left out overnight
     const men = this.spots(9, 4, { near: 34 });
     const rook = lathe([[0, 0], [2, 0], [2, 0.6], [1.4, 1.2], [1.1, 4.6], [1.5, 5], [1.6, 6.4], [1.1, 6.4], [1.1, 5.9], [0, 5.9]], 20);
@@ -570,7 +643,7 @@ export class Scenery {
     const posts = [];
     for (let i = 0; i < w.n; i += 21) { const s = (i / 21) % 2 ? 1 : -1; const p = w.place(i, s * (w.w[i] + SHOULDER + 1.8)); posts.push({ x: p.x, y: p.y - 0.2, z: p.z, h: p.h }); }
     this.add(copies(new T.CylinderGeometry(0.14, 0.2, 5, 8).translate(0, 2.5, 0), mat('#3a332c'), posts));
-    this.add(copies(new T.BoxGeometry(1.15, 1.5, 1.15), new T.MeshBasicMaterial({ color: '#ffd58c' }), posts.map((p) => ({ ...p, y: p.y + 5.5 })), false));
+    this.add(copies(new T.BoxGeometry(1.15, 1.5, 1.15), new T.MeshBasicMaterial({ color: new T.Color('#ffcf80').multiplyScalar(2.6) }), posts.map((p) => ({ ...p, y: p.y + 5.5 })), false));
     this.add(copies(new T.ConeGeometry(1.15, 0.9, 4).rotateY(Math.PI / 4), mat('#3a332c'), posts.map((p) => ({ ...p, y: p.y + 6.7 }))));
     this.glow(posts.map((p) => ({ ...p, y: p.y + 5.5 })), '#ffbe6a', 15);
     this.flies = this.glow(Array.from({ length: 90 }, () => ({ x: this.rand(-160, 160), y: this.rand(1, 9), z: this.rand(-120, 120) })), '#d8e58a', 1.6);
@@ -582,7 +655,7 @@ export class Scenery {
     const p = this.glow(list, '#dfe8ff', 5);
     p.material.fog = false;
     p.material.opacity = 0.8;
-    const moon = new T.Mesh(new T.CircleGeometry(17, 40), new T.MeshBasicMaterial({ color: '#f3ecd6', fog: false }));
+    const moon = new T.Mesh(new T.CircleGeometry(17, 40), new T.MeshBasicMaterial({ color: new T.Color('#f3ecd6').multiplyScalar(1.7), fog: false }));
     moon.position.set(-250, 170, -330);
     moon.lookAt(0, 0, 0);
     this.add(moon);
@@ -655,6 +728,7 @@ export class Scenery {
     this.chipStacks(30, 40);
     this.looseCards(14, 60);
     for (const o of this.group.children.slice(lift)) o.position.y -= 3.2;
+    this.tableRail(250, 210, -3.2);
     this.room('#ffc98a');
   }
 
@@ -677,6 +751,7 @@ export class Scenery {
   }
 
   dispose() {
+    this.stuff?.dispose();
     const seen = new Set();
     this.group.traverse((o) => {
       if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }

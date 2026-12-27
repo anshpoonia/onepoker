@@ -1,6 +1,7 @@
 /* House of Karts. Applies only while the game is on screen, so it may restyle the shell. */
 .dock { display: none; }
 .game-root { overflow: hidden; }
+.bleeding .game-root { overflow: visible; }
 /* the race gets the whole width; the side panel slides in when it's wanted */
 .drawer { position: fixed; right: 0; top: 0; bottom: 0; width: min(380px, 92vw); transform: translateX(105%); transition: transform .25s ease, box-shadow .25s ease; padding-top: env(safe-area-inset-top); }
 .drawer.open { transform: none; box-shadow: -20px 0 60px rgba(0,0,0,.5); }
@@ -18,7 +19,7 @@
 
 /* ------------------------------------------------------------ over the race */
 .kt-hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
-.kt-hud::before { content: ''; position: absolute; inset: 0 0 auto; height: 190px; background: linear-gradient(rgb(16 11 11 / .5), transparent); }
+.kt-hud::before { content: ''; position: absolute; inset: calc(var(--ot, 0px) * -1) 0 auto; height: 230px; background: linear-gradient(rgb(16 11 11 / .5), transparent); }
 .kt-tl { position: absolute; left: 16px; top: 12px; width: 230px; }
 .kt-place { font-family: var(--serif); line-height: .9; min-height: 62px; }
 .kt-place b { font-size: 68px; font-weight: 500; }

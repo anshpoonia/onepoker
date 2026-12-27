@@ -103,7 +103,7 @@ export function mount(c) {
   c.root.innerHTML = TABLE_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
-  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'moon', watch: true, chips: '.bj-circle .chip-ico' });
+  D.fx = open3D($('#table-wrap'), 'mirror', { table: 'moon', watch: true, mood: 'casino', chips: '.bj-circle .chip-ico', cards: { '.dealer-cards .card, .bj-hand .hand-cards .card': 'flat' } });
   document.body.classList.toggle('four-color', !!c.storage.get('felt.fourColor', false));
   $('#bj-rebet').addEventListener('change', (e) => ctx.send({ t: 'rebet', value: e.target.checked }));
   $('#bj-pill-fair').addEventListener('click', () => {

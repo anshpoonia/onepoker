@@ -1,9 +1,36 @@
 // The toys of House of Karts: cars, suits, chips, cards and other small things.
 // Everything is made in code; there are no model or image files.
 import { T, paint } from './stage.js';
+import { noiseBlock } from './craft.js';
 
-export const mat = (color, o = {}) => new T.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, envMapIntensity: 0.45, ...o });
-export const flat = (color, o = {}) => new T.MeshLambertMaterial({ color, ...o });
+/** A little life in a surface: fibres, grain and wear, worked out from where it is in the world. */
+function worn(m, grain) {
+  if (!grain) return m;
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uNoise = { value: noiseBlock() };
+    s.uniforms.uGrain = { value: new T.Vector3(...grain) }; // how fine, how deep, how much it varies
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <project_vertex>', `#include <project_vertex>
+      { vec4 q = vec4(transformed, 1.);
+        #ifdef USE_INSTANCING
+          q = instanceMatrix * q;
+        #endif
+        vAt = (modelMatrix * q).xyz; }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform highp sampler3D uNoise; uniform vec3 uGrain; varying vec3 vAt; float gFine, gWide;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        gFine = texture(uNoise, vAt * uGrain.x * 8. / 48.).r; gWide = texture(uNoise, vAt * uGrain.x * .9 / 48.).g;
+        diffuseColor.rgb *= 1. + uGrain.z * ((gWide - .5) * 1.5 + (gFine - .5) * .5);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (.82 + .36 * gWide), .04, 1.);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); float hh = gFine * uGrain.y, hx = dFdx(hh), hy = dFdy(hh); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (clamp(hx, -.05, .05) * r1 + clamp(hy, -.05, .05) * r2)); }`);
+  };
+  m.customProgramCacheKey = () => 'worn';
+  return m;
+}
+export const mat = (color, { grain = [0.9, 0.012, 0.16], ...o } = {}) => worn(new T.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, envMapIntensity: 0.6, ...o }), grain);
+export const flat = (color, { grain = [1.3, 0.03, 0.3], ...o } = {}) => worn(new T.MeshStandardMaterial({ color, roughness: 0.94, metalness: 0, envMapIntensity: 0.3, ...o }), grain);
+/** Enamel under a coat of lacquer. */
+export const lacquer = (color, o = {}) => new T.MeshPhysicalMaterial({ color, roughness: 0.34, metalness: 0.25, envMapIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.08, ...o });
 export const INK = '#2b2523';
 export const IVORY = '#f3eadb';
 export const BRASS = '#c49a55';
@@ -181,13 +208,13 @@ export function makeCar(car, color, robot) {
   const g = new T.Group();
   const lean = new T.Group();
   g.add(lean);
-  const enamel = mat(color, { roughness: 0.32, metalness: 0.15, envMapIntensity: 0.9 });
+  const enamel = lacquer(color);
   const brass = once('brass', () => mat(BRASS, { metalness: 0.75, roughness: 0.35, envMapIntensity: 1 }));
   const dark = once('dark', () => mat('#241f1f', { roughness: 0.6 }));
   const tyre = once('tyre', () => mat('#2a2626', { roughness: 0.95 }));
-  const glass = once('glass', () => mat('#332c2f', { roughness: 0.15, metalness: 0.2, envMapIntensity: 1.2 }));
-  const lamp = once('lamp', () => mat('#fff3d6', { emissive: '#ffdf9e', emissiveIntensity: 0.9 }));
-  const tail = once('tail', () => mat('#b3323f', { emissive: '#b3202f', emissiveIntensity: 0.5 }));
+  const glass = once('glass', () => mat('#332c2f', { roughness: 0.06, metalness: 0.3, envMapIntensity: 1.6 }));
+  const lamp = once('lamp', () => mat('#fff3d6', { emissive: '#ffdf9e', emissiveIntensity: 5 }));
+  const tail = once('tail', () => mat('#b3323f', { emissive: '#ff2436', emissiveIntensity: 2.6 }));
   const add = (geo, m, x, y, z, to = lean) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); to.add(o); return o; };
   const box = (w, h, d) => once(`box${w},${h},${d}`, () => new T.BoxGeometry(w, h, d));
 

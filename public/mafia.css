@@ -28,6 +28,10 @@ body[data-mf-time=blood] { --mf-ground: #47292a; --mf-ring: var(--mf-mafia); }
   transition: background-color 1.2s ease;
 }
 .fx .mf-ground { background: none; box-shadow: none; }
+.bleeding .mf-wrap { overflow: visible; }
+.fx .mf-center::before { content: ""; position: absolute; inset: -34px -60px; z-index: -1; background: radial-gradient(closest-side, rgb(12 8 8 / .62), rgb(12 8 8 / .4) 55%, transparent); pointer-events: none; }
+.fx .mf-center { text-shadow: 0 1px 3px rgb(0 0 0 / .8); }
+.fx .mf-nm { display: inline-block; padding: 1px 8px 2px; border-radius: 99px; background: rgb(12 8 8 / .6); }
 
 /* ------------------------------------------------------------ tokens */
 .mf-toks { position: absolute; inset: 40px 52px; z-index: 4; pointer-events: none; }

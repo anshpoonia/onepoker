@@ -1,21 +1,60 @@
-// Marshal's table: the world carved out of card and set in a dark sea, little turned
-// pieces for the armies, and dice that really tumble. The land's surface sits exactly at
-// floor level (z = 0), so the SVG on top (outlines, counters) always lines up with it.
+// Marshal's world: a relief of the whole globe set in a moving sea, with beaches, ranges under
+// snow, forests, towns and a few ships about their business. The land takes the colour of whoever
+// holds it. Little turned pieces stand for the armies, and dice really tumble. The coast lies
+// exactly at floor level (z = 0), so the outlines and counters on the page always line up with it.
 import { T, Stage, css, ease, drop, paint, tint } from './stage.js';
 import { Kit, faceUp } from './kit.js';
+import { Heap, place } from './heap.js';
+import { craft, dress } from './craft.js';
+import { cottage, cuts, land, noise, plant, step, wild } from './land.js';
 import { IDS, LAKES, SIZE, at, pale, rings } from '../marshal/board.js';
+import { seeded } from '../colossus/map.js';
 
-const DEEP = 9; // how far the land stands out of the sea, in map units
 const [W, H] = SIZE;
 const FACES = [3, 4, 2, 5, 1, 6]; // which value is on which side of the cube, as in the shared dice
 const spin = new T.Quaternion();
 
-function outline(pts, C = T.Shape) {
-  const s = new C();
-  s.moveTo(pts[0], -pts[1]);
-  for (let i = 2; i < pts.length; i += 2) s.lineTo(pts[i], -pts[i + 1]);
-  s.closePath();
-  return s;
+// ------------------------------------------------------------------ the chart, drawn once in small to know what's where
+let chart = null;
+function survey() {
+  if (chart) return chart;
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [W, H];
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const trace = (pts) => { x.beginPath(); x.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) x.lineTo(pts[i], pts[i + 1]); x.closePath(); x.fill(); };
+  const names = new Map();
+  IDS.forEach((r, i) => { const [a, b] = [i * 5 + 20, (i * 47) % 251]; names.set(a * 256 + b, i + 1); x.fillStyle = `rgb(${a} 0 ${b})`; rings(r).forEach(trace); });
+  x.fillStyle = '#000';
+  LAKES.forEach(trace);
+  const px = x.getImageData(0, 0, W, H).data;
+  const who = new Uint8Array(W * H);
+  let mask = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) { who[i] = names.get(px[i * 4] * 256 + px[i * 4 + 2]) || 0; mask[i] = px[i * 4] > 16 ? 1 : 0; }
+  for (let i = 1; i < W * H - 1; i++) if (!who[i] && mask[i]) who[i] = who[i - 1] || who[i + 1] || who[i - W] || who[i + W] || 0; // a mixed colour on a border
+  const blur = (src, r) => { // a box, both ways, twice
+    let a = src;
+    for (let pass = 0; pass < 2; pass++) for (const [n, m, sn, sm] of [[W, H, 1, W], [H, W, W, 1]]) {
+      const out = new Float32Array(a.length);
+      for (let j = 0; j < m; j++) { let sum = 0; for (let i = -r; i <= r; i++) sum += a[j * sm + Math.min(n - 1, Math.max(0, i)) * sn]; for (let i = 0; i < n; i++) { out[j * sm + i * sn] = sum / (r * 2 + 1); sum += a[j * sm + Math.min(n - 1, i + r + 1) * sn] - a[j * sm + Math.max(0, i - r) * sn]; } }
+      a = out;
+    }
+    return a;
+  };
+  const get = (m) => (x_, y) => (x_ < 0 || y < 0 || x_ > W - 1 || y > H - 1 ? 0 : m[Math.round(y) * W + Math.round(x_)]);
+  chart = { who: get(who), coast: get(blur(mask, 5)), shelf: get(blur(mask, 34)) };
+  return chart;
+}
+const SPOTS = IDS.map(at);
+const clear = (x, y) => { let m = 1e9; for (const [a, b] of SPOTS) m = Math.min(m, Math.hypot(a - x, (b - y) * 1.15)); return m; }; // how far from where an army stands
+const ridge = (x, y) => { const n = wild(x * 0.95 + 11, y * 0.95 + 5); const r = 1 - Math.abs(noise(x / 52 + 3, y / 52) * 2 - 1); return step(0.52, 0.72, n) * (0.22 + 0.78 * r * r); };
+const SEA = -1.6;
+const MEADOW = new T.Color('#cbbd92');
+function height(x, y) {
+  const { coast } = survey();
+  const c = coast(x, y);
+  if (c < 0.02) return -14;
+  const up = step(0.42, 0.72, c);
+  return -9 * (1 - up) + up * (1.2 + noise(x / 34, y / 34) * 3 + 44 * ridge(x, y) * step(28, 66, clear(x, y)) * step(0.8, 1, c));
 }
 
 /** Glue simple geometries together (positions and normals are all we need). */
@@ -58,6 +97,7 @@ const PIECES = {
     new T.BoxGeometry(0.95, 0.2, 0.16).rotateY(-0.42).translate(0.5, 0, 0.24),
   ]),
 };
+const made = (kind) => dress(PIECES[kind](), '#ffffff', 'lacquer');
 const SIZES = { foot: 0.92, horse: 1.06, cannon: 1.05 };
 const MANY = 160;
 
@@ -70,20 +110,23 @@ function pieces(n) {
 
 export class View extends Stage {
   constructor(host, opts) {
-    super(host, { lean: 0.42, far: 1.1, ...opts });
+    super(host, { bleed: true, breeze: true, mood: 'golden', ...opts });
     this.kit = new Kit();
-    this.scene.environmentIntensity = 0.4;
     this.world = new T.Group();
     this.scene.add(this.world);
-    this.lands = {};
     this.hues = new Map();
+    this.looks = {};
     this.dice = [];
+    this.earth = craft({ envMapIntensity: 0.4, clouds: 0.26, damp: 0, grain: 2 });
+    this.scenery = craft({ envMapIntensity: 0.5, clouds: 0.2, glow: 1.6 });
+    this.wet = craft({ envMapIntensity: 1.1, clouds: 0.22, damp: 0 });
+    this._globe();
     this._sea();
-    for (const r of IDS) this._land(r);
     this.army = {};
+    this.gloss = craft({ envMapIntensity: 1.1, damp: 0.5, grain: 20 });
     for (const kind of Object.keys(PIECES)) {
-      const mesh = new T.InstancedMesh(PIECES[kind](), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.08, envMapIntensity: 0.9 }), MANY);
-      mesh.castShadow = true;
+      const mesh = new T.InstancedMesh(made(kind), this.gloss, MANY);
+      mesh.castShadow = mesh.receiveShadow = true;
       mesh.count = 0;
       mesh.frustumCulled = false;
       mesh.setColorAt(0, new T.Color(1, 1, 1));
@@ -94,45 +137,102 @@ export class View extends Stage {
     this.shown = {};
   }
 
-  _sea() {
-    const deep = tint('--felt3').lerp(new T.Color('#1b272c'), 0.62);
-    const light = tint('--felt3').lerp(new T.Color('#2b3b42'), 0.66);
-    const gold = css(tint('--gold'));
-    const map = paint(W, H, (x, w, h) => {
-      const g = x.createRadialGradient(w / 2, h * 0.42, 0, w / 2, h * 0.42, w * 0.62);
-      g.addColorStop(0, css(light));
-      g.addColorStop(1, css(deep));
-      x.fillStyle = g;
-      x.fillRect(0, 0, w, h);
-      x.strokeStyle = gold;
-      x.globalAlpha = 0.07;
-      x.lineWidth = 1;
-      for (let i = 1; i < 12; i++) { x.beginPath(); x.moveTo((w * i) / 12, 0); x.lineTo((w * i) / 12, h); x.stroke(); }
-      for (let i = 1; i < 7; i++) { x.beginPath(); x.moveTo(0, (h * i) / 7); x.lineTo(w, (h * i) / 7); x.stroke(); }
-    });
-    // clamped edges carry the colour on past the map, so there's never a hard end to the sea
-    const geo = new T.PlaneGeometry(W * 9, H * 9);
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 9 - 4, uv.getY(i) * 9 - 4);
-    const sea = new T.Mesh(geo, new T.MeshStandardMaterial({ map, roughness: 0.92, envMapIntensity: 0.15 }));
-    sea.position.set(W / 2, -H / 2, -DEEP);
-    sea.receiveShadow = true;
-    this.world.add(sea);
+  _globe() {
+    const many = this.level > 2 ? 1 : this.level > 1 ? 0.7 : 0.4;
+    const { who, coast } = survey();
+    const fine = this.level > 1 ? 6.5 : 9;
+    const rock = new T.Color('#8f867c');
+    const snow = new T.Color('#f2f3f6');
+    const sand = new T.Color('#dcc896');
+    const own = []; // for every corner of the ground: whose land, how bright, and what shows through
+    const mesh = land(cuts(-20, W + 20, 0, W, fine, 20), cuts(-20, H + 20, 0, H, fine, 20), height, (x, y, z, c) => {
+      const i = who(x, y);
+      const k = coast(x, y);
+      const beach = i ? 1 - step(0.7, 0.93, k) : 1;
+      const bare = step(17, 26, z + noise(x / 13, y / 13) * 6);
+      const white = step(33, 38, z + noise(x / 16, y / 16) * 7);
+      const over = white > 0.5 ? snow : bare > beach ? rock : sand;
+      const much = Math.max(white, bare * 0.72, beach * 0.92);
+      own.push([i, 0.84 + 0.3 * noise(x / 40 + 9, y / 40), over, much]);
+      c.copy(over);
+      return white > 0.5 ? 'snow' : bare > 0.5 ? 'rock' : beach > 0.6 ? 'sand' : 'grass';
+    }, this.earth);
+    mesh.castShadow = true;
+    this.world.add(mesh);
+    this.ground = mesh.geometry.attributes.color;
+    this.own = own;
+    this.verts = IDS.map(() => []);
+    own.forEach(([i], v) => { if (i) this.verts[i - 1].push(v); });
+    // woods, and a town in every territory
+    const rnd = seeded('globe');
+    const grow = { farfir: [], faroak: [] };
+    for (let i = 0; i < 5200 * many; i++) {
+      const [x, y] = [rnd() * W, rnd() * H];
+      if (!who(x, y) || coast(x, y) < 0.95 || clear(x, y) < 42 || noise(x / 62 + 31, y / 62) < 0.54) continue;
+      const z = height(x, y);
+      if (z > 22) continue;
+      const cold = y < H * 0.24 || z > 11;
+      grow[cold ? 'farfir' : 'faroak'].push([x, y, 0.46 + rnd() * 0.24, rnd() * 6]);
+    }
+    for (const [k, list] of Object.entries(grow)) plant(this.world, this.scenery, k, list, height);
+    const h = new Heap();
+    for (const r of IDS) {
+      const [ax, ay] = at(r);
+      for (let i = 0, put = 0; i < 40 && put < 6; i++) {
+        const [a, d] = [rnd() * 6.28, 30 + rnd() * 15];
+        const [x, y] = [ax + Math.cos(a) * d * 1.25, ay - 10 + Math.sin(a) * d * 0.62];
+        if (who(x, y) !== IDS.indexOf(r) + 1 || coast(x, y) < 0.86 || (y > ay && Math.abs(x - ax) < 36)) continue;
+        put++;
+        h.put(cottage(0.62 + rnd() * 0.2, ['plaster:#efe3c8', 'plaster:#e3cfae', 'stone:#c4b69b'][put % 3], ['slate:#a85f48', 'slate:#8a5a4a', 'slate:#77706c'][put % 3]), place(x, -y, height(x, y) - 0.2, [0, 0, (rnd() - 0.5) * 0.8]));
+      }
+    }
+    const towns = new T.Mesh(h.geometry(), this.scenery);
+    towns.castShadow = towns.receiveShadow = true;
+    this.world.add(towns);
   }
 
-  _land(r) {
-    const shapes = rings(r).map((p) => outline(p));
-    const lakes = LAKES.map((l) => ({ l, x: l[0], y: l[1] }));
-    const main = rings(r)[0];
-    for (const { l, x, y } of lakes) if (within(x, y, main) && l.every((v, i) => i % 2 || within(v, l[i + 1], main))) shapes[0].holes.push(outline(l, T.Path));
-    const geo = new T.ExtrudeGeometry(shapes, { depth: DEEP - 1.6, bevelEnabled: true, bevelThickness: 1.6, bevelSize: 1.1, bevelOffset: -1.1, bevelSegments: 2, curveSegments: 1 });
-    geo.translate(0, 0, -(DEEP - 1.6) - 1.6);
-    const top = new T.MeshStandardMaterial({ color: 0x8d8378, roughness: 0.78, envMapIntensity: 0.4 });
-    const side = new T.MeshStandardMaterial({ color: 0x55493f, roughness: 0.9, envMapIntensity: 0.2 });
-    const mesh = new T.Mesh(geo, [top, side]);
-    mesh.castShadow = mesh.receiveShadow = true;
-    this.world.add(mesh);
-    this.lands[r] = { mesh, top, side, now: null };
+  _sea() {
+    const { shelf, who } = survey();
+    const [deep, open, reef] = [new T.Color('#1f4657'), new T.Color('#2c6275'), new T.Color('#5a9aa0')];
+    const sea = land(cuts(-1500, W + 1500, -30, W + 30, 14, 120), cuts(-1100, H + 900, -30, H + 30, 14, 120), () => SEA, (x, y, z, c) => {
+      const s = shelf(x, y);
+      c.copy(deep).lerp(open, step(0, 0.12, s)).lerp(reef, step(0.12, 0.55, s) * 0.85);
+      return 'water';
+    }, this.wet);
+    this.world.add(sea);
+    // ships, each going round and round its own bit of open water
+    const h = new Heap(true);
+    const hull = 'plank:#6d4630';
+    h.box(0, 0, 1.6, 11, 4.2, 2.4, hull).rod([5.4, 0, 1.7], [9.4, 0, 2.7], 2, 0.3, hull, 8).box(-4.6, 0, 3.6, 3, 3.8, 2.2, 'plank:#8a5b3c').box(0, 0, 2.9, 11, 3.6, 0.3, 'plank:#b98d5c');
+    for (const [x, t, w] of [[3, 13, 6], [-2, 15.5, 7.4]]) { h.rod([x, 0, 2], [x, 0, t], 0.35, 0.22, 'bark:#5d4232', 6); for (const [z, k] of [[t * 0.42 + 1, 1], [t * 0.75 + 1, 0.74]]) h.box(x + 0.6, 0, z, 0.5, w * k, t * 0.3, 'cloth:#f1e7d2', [0, 0.16, 0]); }
+    h.box(-2, 0, 16, 2.6, 0.2, 1.1, 'flag:#b8433c');
+    const g = h.geometry();
+    g.userData.shared = true;
+    this.shipShape = g;
+    const rnd = seeded('fleet');
+    this.ships = [];
+    for (let i = 0; i < 700 && this.ships.length < 9; i++) {
+      const [x, y, r] = [rnd() * W, rnd() * H, 20 + rnd() * 40];
+      let open_ = true;
+      for (let k = 0; k < 14 && open_; k++) { const a = (k / 14) * 6.28; const [u, v] = [x + Math.cos(a) * (r + 18), y + Math.sin(a) * (r + 18) * 0.7]; if (u < 6 || v < 6 || u > W - 6 || v > H - 6 || who(u, v) || shelf(u, v) > 0.34) open_ = false; }
+      if (!open_ || shelf(x, y) > 0.34 || this.ships.some((q) => Math.hypot(q.x - x, q.y - y) < 150)) continue;
+      const m = new T.Mesh(g, this.scenery);
+      m.castShadow = true;
+      m.scale.setScalar(1.7);
+      this.world.add(m);
+      this.ships.push({ m, x, y, r, a: rnd() * 6, way: rnd() < 0.5 ? 1 : -1, pace: 3.2 + rnd() * 2 });
+    }
+    this._sail(0);
+    this.air('steam', Array.from({ length: 9 }, () => [rnd() * W, -rnd() * H, 95 + rnd() * 30]), { each: 3, life: 46, size: 74, grow: 1.5, drift: [2.6, 0.6, 0], scatter: 26, color: '#ffffff', power: 1.35, alpha: 0.15 }, this.world);
+  }
+
+  _sail(dt) {
+    for (const s of this.ships) {
+      s.a += (s.way * s.pace * dt) / s.r;
+      s.m.position.set(s.x + Math.cos(s.a) * s.r, -(s.y + Math.sin(s.a) * s.r * 0.7), SEA + 0.1 + Math.sin(s.a * 9) * 0.25);
+      s.m.rotation.z = Math.atan2(-Math.cos(s.a) * 0.7 * s.way, -Math.sin(s.a) * s.way);
+      s.m.rotation.x = Math.sin(s.a * 11) * 0.05;
+    }
   }
 
   hue(c) {
@@ -142,11 +242,14 @@ export class View extends Stage {
 
   sync(d) {
     if (!d?.view || !this.w) return;
+    this.setLens(d.tilt, d.distance);
+    this.resize();
+    if (this.post) Object.assign(this.post.look, { reach: 12 * d.view.k + 6, sharp: this.far * 0.4 });
     const { x, y, k } = d.view;
     this.view = { x, y, k };
     this.world.position.set(x - this.w / 2, this.h / 2 - y, 0); // the window may have changed size too
     this.world.scale.set(k, k, k);
-    for (const r of IDS) this._paint(r, d.looks[r] || '#8d8378', d.from === r || d.to === r);
+    for (const r of IDS) this._paint(r, d.looks[r] || '#8d8378');
     // new arrivals drop in from a little above
     for (const [r, [n, c]] of Object.entries(d.armies)) {
       const was = this.shown[r];
@@ -161,29 +264,33 @@ export class View extends Stage {
     this.draw();
   }
 
-  _paint(r, color, up) {
-    const l = this.lands[r];
-    if (l.up !== up) {
-      l.up = up;
-      const z0 = l.mesh.position.z;
-      this.move(180, (t) => { l.mesh.position.z = z0 + ((up ? 5 : 0) - z0) * ease(t); });
-    }
-    if (l.now === color) return;
-    const first = l.now === null;
-    l.now = color;
-    const goal = this.hue(color);
-    const edge = goal.clone().multiplyScalar(0.42);
-    if (first) { l.top.color.copy(goal); l.side.color.copy(edge); return; }
-    const a = l.top.color.clone();
-    const b = l.side.color.clone();
-    this.move(520, (t) => { l.top.color.lerpColors(a, goal, ease(t)); l.side.color.lerpColors(b, edge, ease(t)); });
+  /** Give a territory its holder's colour, gradually if it had another. */
+  _paint(r, color) {
+    const was = this.looks[r];
+    if (was === color) return;
+    this.looks[r] = color;
+    const to = this.hue(color);
+    const from = was ? this.hue(was).clone() : to;
+    const list = this.verts[IDS.indexOf(r)];
+    const c = new T.Color();
+    const mix = new T.Color();
+    const go = (t) => {
+      if (this.looks[r] !== color) return; // it changed hands again meanwhile
+      mix.lerpColors(from, to, t).lerp(MEADOW, 0.24); // softer than the pieces, so they stand out on it
+      for (const v of list) { const [, lit, over, much] = this.own[v]; c.copy(mix).multiplyScalar(lit).lerp(over, much); this.ground.setXYZ(v, c.r, c.g, c.b); }
+      this.ground.needsUpdate = true;
+    };
+    if (was) this.move(620, (t) => go(ease(t))); else go(1);
   }
 
   _drop(r) {
     this.move(420, (t) => { this.hop[r] = 34 * (1 - drop(t)); this.stirred = true; }, { done: () => { delete this.hop[r]; this.stirred = true; } });
   }
 
-  tick() {
+  tick(now) {
+    const dt = Math.min(0.1, (now - (this.then || now)) / 1000);
+    this.then = now;
+    if (this.breezy) this._sail(dt);
     if (this.stirred) { this.stirred = false; this._stand(); }
   }
 
@@ -206,7 +313,7 @@ export class View extends Stage {
         const py = y + ay * k + size * 0.18 - (list.length === 3 && i === 1 ? size * 0.3 : 0);
         spin.setFromAxisAngle(new T.Vector3(0, 0, 1), kind === 'foot' ? 0 : -0.18);
         q.copy(spin);
-        m.compose(new T.Vector3(px - this.w / 2, this.h / 2 - py, (this.hop[r] || 0) * (0.7 + i * 0.25) + (this.lands[r].up ? 5 * k : 0)), q, new T.Vector3(s, s, s));
+        m.compose(new T.Vector3(px - this.w / 2, this.h / 2 - py, (this.hop[r] || 0) * (0.7 + i * 0.25) + 2.6 * k), q, new T.Vector3(s, s, s));
         mesh.setMatrixAt(used[kind], m);
         mesh.setColorAt(used[kind], this.hue(c));
         used[kind]++;
@@ -237,6 +344,7 @@ export class View extends Stage {
 
   /** Where something `z` above the floor has to be, to be seen at (x, y) on the page. */
   above(x, y, z) {
+    if (this.tilt) { const [cy, cz] = [-Math.sin(this.tilt) * this.far, Math.cos(this.tilt) * this.far]; const f = (cz - z) / cz; return { x: x * f, y: cy + (y - cy) * f, f }; }
     const f = (this.far - z) / this.far;
     return { x: x * f, y: (y + this.shift) * f - this.shift, f };
   }
@@ -299,12 +407,10 @@ export class View extends Stage {
     m.castShadow = m.receiveShadow = true;
     return m;
   }
-}
 
-function within(x, y, ring) {
-  let hit = false;
-  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
-    if ((ring[i + 1] > y) !== (ring[j + 1] > y) && x < ((ring[j] - ring[i]) * (y - ring[i + 1])) / (ring[j + 1] - ring[i + 1]) + ring[i]) hit = !hit;
+  dispose() {
+    super.dispose();
+    this.shipShape.dispose();
+    for (const m of [this.earth, this.scenery, this.wet, this.gloss]) m.dispose();
   }
-  return hit;
 }

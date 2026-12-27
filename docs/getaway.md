@@ -4,6 +4,8 @@ You're a crew of thieves robbing a building one room at a time. Everyone moves a
 once, in secret. The only question is: **how greedy are you, and how greedy is
 everyone else?**
 
+![The crew in the library](images/getaway.jpg)
+
 ---
 
 ## The 20-second version

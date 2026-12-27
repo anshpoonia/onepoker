@@ -8,12 +8,14 @@
 import { $, esc, setHTML, storage } from '../util.js';
 import { simple } from '../look.js';
 import { sfx } from '../sound.js';
+import { reach } from '../stage.js';
 import { matchHostButtons, plural } from '../match.js';
 import * as sky from './sovereign/sky.js';
 import { SIGIL, CMD, RES, STRUCT, ICON } from './sovereign/art.js';
 
 export const meta = {
   id: 'sovereign',
+  wide: true, // the board wants the room
   title: 'Sovereign',
   icon: '🪐',
   blurb: 'A war on a clock. Worlds circle a dying star, and you score when yours line up. Everyone plots two moves in secret, every future sky is known, and nothing is left to dice.',
@@ -45,10 +47,10 @@ const ORBIT_NAME = ['1st orbit', '2nd orbit', '3rd orbit', '4th orbit', '5th orb
 const LETTERS = 'ABCDEFGHJKLM';
 
 const ROOT_HTML = `
-  <div class="sv" id="sv">
-    <canvas id="sv-sky" aria-label="The star system"></canvas>
-    <div class="sv-tags" id="sv-tags"></div>
-    <div class="sv-notes" id="sv-notes"></div>
+  <div class="sv bleed-box" id="sv">
+    <canvas id="sv-sky" class="reaches" aria-label="The star system"></canvas>
+    <div class="sv-tags reaches" id="sv-tags"></div>
+    <div class="sv-notes reaches" id="sv-notes"></div>
     <div class="sv-caption" id="sv-caption" aria-live="polite"></div>
     <div class="sv-left"><div class="sv-houses" id="sv-houses"></div><div class="sv-goals" id="sv-goals"></div></div>
     <aside class="sv-panel hidden" id="sv-panel"></aside>
@@ -86,6 +88,7 @@ export function mount(c) {
 
 export function unmount() {
   D?.scene?.dispose();
+  document.body.classList.remove('bleeding');
   D = null;
   ctx = null;
 }
@@ -105,6 +108,7 @@ async function openSky(forceFlat = false) {
       if (mod.supported()) scene = new mod.Scene($('#sv-sky'), on);
     } catch (e) { console.warn('Sovereign: no 3D here', e); scene = null; }
   }
+  document.body.classList.toggle('bleeding', !!scene);
   if (!scene) {
     const mod = await import('./sovereign/flat.js');
     if (D !== mine) return;
@@ -137,6 +141,7 @@ export function title(st) { return st.legal ? '● Plan your round' : null; }
 export function layout() {
   const s = D?.scene;
   if (!s) return;
+  D.out = document.body.classList.contains('bleeding') ? reach($('#sv')) : { t: 0, r: 0, b: 0, l: 0 };
   s.resize();
   insets();
 }
@@ -146,8 +151,10 @@ function insets() {
   if (!D?.scene || !$('#sv')) return;
   const lobby = !live() && (!over() || D.choosing), panel = $('#sv-panel'), open = !panel.classList.contains('hidden');
   const foot = $('#sv-foot').offsetHeight, w = wide();
-  if (lobby) { D.scene.setInset({ l: 0, r: 0, t: 0, b: 0 }); return; }
-  D.scene.setInset(w
+  const out = D.out || { t: 0, r: 0, b: 0, l: 0 };
+  const set = (i) => D.scene.setInset({ l: i.l + out.l, r: i.r + out.r, t: i.t + out.t, b: i.b + out.b });
+  if (lobby) { set({ l: 0, r: 0, t: 0, b: 0 }); return; }
+  set(w
     ? { l: 208, r: open ? panel.offsetWidth + 12 : 0, t: D.playing ? 46 : 0, b: Math.max(foot, 34) }
     : { l: 0, r: 0, t: $('.sv-left').offsetHeight + 4, b: Math.max(foot, 26) + (open ? panel.offsetHeight : 0) });
 }
@@ -990,7 +997,7 @@ export function hostButtons(st) {
   return base + (st.match && st.room.status === 'playing' && st.match.phase !== 'over' ? '<button class="btn small" data-g="save">💾 Save game</button>' : '');
 }
 
-// The shell's "Simple graphics" switch; the palettes don't touch the night sky.
+// The shell's graphics setting; the palettes don't touch the night sky.
 export function onLook() { if (D && D.simple !== simple()) reopenSky(simple()); }
 
 export function overModal(st) {

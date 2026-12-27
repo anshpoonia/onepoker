@@ -4,6 +4,7 @@
 import { $, clamp, esc, setHTML } from '../util.js';
 import { sfx } from '../sound.js';
 import { open3D } from '../stage.js';
+import { Lens } from '../lens.js';
 import { plural, winsText } from '../match.js';
 import * as R from '../colossus/data.js';
 import { BOX, IDS, PLACE, S, STREAMS, at, hexPath, kindOf, nameOf as land, seeded, standing } from '../colossus/map.js';
@@ -26,6 +27,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 export const meta = {
   id: 'colossus',
+  wide: true, // the board wants the room
   title: 'Colossus',
   icon: '🦿',
   blurb: 'Six rival nations, one broken valley, and a fallen war machine in the middle of it. Farm, trade, raise war machines of your own and hold what you take. A big, deep strategy game about building an engine out of four columns. Friends, robots, or both.',
@@ -49,15 +51,15 @@ const ROOT_HTML = `
     <div class="co-peoples" id="co-peoples"></div>
     <div class="co-main">
       <div class="co-map" id="co-map">
-        <svg class="co-svg" id="co-svg"></svg>
-        <div class="co-zoom">
+        <div class="co-land" id="co-land"><svg class="co-svg" id="co-svg"></svg></div>
+        <div class="co-zoom" data-hold>
           <button class="icon-btn" data-g="zoom" data-d="1" title="Zoom in" aria-label="Zoom in">+</button>
           <button class="icon-btn" data-g="zoom" data-d="-1" title="Zoom out" aria-label="Zoom out">−</button>
         </div>
-        <button class="btn small co-matbtn" data-g="mat">My board</button>
-        <div class="co-battle hidden" id="co-battle"></div>
-        <div class="co-tray hidden" id="co-tray"></div>
-        <div class="co-mid hidden" id="co-mid"></div>
+        <button class="btn small co-matbtn" data-hold data-g="mat">My board</button>
+        <div class="co-battle hidden" id="co-battle" data-hold></div>
+        <div class="co-tray hidden" id="co-tray" data-hold></div>
+        <div class="co-mid hidden" id="co-mid" data-hold></div>
       </div>
       <aside class="co-mat" id="co-mat"></aside>
     </div>
@@ -76,16 +78,16 @@ const fresh = () => ({ col: null, act: null, sel: null, unit: null, load: {}, ri
 
 export function mount(c) {
   ctx = c;
-  D = { st: null, view: null, pointers: new Map(), key: '', peek: null, mat: false, battle: null, slide: null, rise: null, ...fresh() };
+  D = { st: null, key: '', peek: null, mat: false, battle: null, slide: null, rise: null, ...fresh() };
   c.root.innerHTML = ROOT_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = '<span class="pill" id="co-pill"></span><span class="pill subtle" id="co-pill2"></span>';
   buildMap();
   const map = $('#co-map');
-  map.addEventListener('pointerdown', onDown);
-  map.addEventListener('pointermove', onMove);
-  for (const e of ['pointerup', 'pointercancel', 'pointerleave']) map.addEventListener(e, onUp);
-  map.addEventListener('wheel', onWheel, { passive: false });
+  const land_ = $('#co-land');
+  land_.style.width = `${BOX.w}px`;
+  land_.style.height = `${BOX.h}px`;
+  D.lens = new Lens(map, land_, { box: BOX, tilt: 38, most: 2.8, first: firstView, room: { top: 8, bottom: 6, left: 6, right: 6 }, change: (v) => { map.classList.toggle('near', v.k >= 0.85); syncFx(); } });
   $('#co-file').addEventListener('change', (e) => onFile(e.target));
   D.fx = open3D(map, 'colossus', {});
   D.size = new ResizeObserver(() => layout());
@@ -95,7 +97,7 @@ export function mount(c) {
 export function unmount() {
   clearTimeout(D?.battleT);
   clearTimeout(D?.riseT);
-  cancelAnimationFrame(D?.raf);
+  D?.lens.stop();
   D?.size.disconnect();
   D?.fx.close();
   D = null;
@@ -160,6 +162,7 @@ const GIANT = '<g class="giant"><path d="M-40 26c-4-34 14-62 42-62 24 0 38 22 38
 
 function buildMap() {
   const river = STREAMS.map((s) => `M${s.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`).join('');
+  $('#co-svg').setAttribute('viewBox', `${BOX.x} ${BOX.y} ${BOX.w} ${BOX.h}`);
   $('#co-svg').innerHTML = `<g id="co-world">
     <g class="co-ground">${IDS.map((h) => `<g transform="translate(${at(h)})"><path class="${kindOf(h)}" d="${hexPath([0, 0], S)}"/><g class="art ${kindOf(h)}">${h === R.HEART ? GIANT : SCENERY[kindOf(h)](seeded(h))}</g></g>`).join('')}</g>
     <path class="co-river" d="${river}"/><path class="co-river in" d="${river}"/>
@@ -172,104 +175,18 @@ function buildMap() {
   </g>`;
 }
 
-const host = () => { const el = $('#co-map'); return { w: el.clientWidth, h: el.clientHeight }; };
-const fitK = () => { const { w, h } = host(); return Math.min((w - 12) / BOX.w, (h - 12) / BOX.h); };
-function settle(v) { // keep the map on screen
-  const { w, h } = host();
-  const [mw, mh] = [BOX.w * v.k, BOX.h * v.k];
-  v.x = mw <= w ? (w - mw) / 2 : clamp(v.x, w - mw - 30, 30);
-  v.y = mh <= h ? (h - mh) / 2 : clamp(v.y, h - mh - 30, 30);
-  return v;
+/** On a phone, start closer in, near your own camp, and let them drag. */
+function firstView(all, lens) {
+  const k = all.k >= 0.42 ? all.k : 0.55;
+  if (k <= all.k) return all;
+  const { w, h } = lens.size;
+  const p = live() && mine();
+  const [x, y] = p ? at(folk(p).home).map((v) => v * 0.55) : [0, 0];
+  const q = lens.under(w / 2, h / 2);
+  return lens.settle({ k, x: q.x - (x - BOX.x) * k, y: q.y - (y - BOX.y) * k });
 }
-function firstView() {
-  const { w, h } = host();
-  const fit = fitK();
-  const k = fit >= 0.42 ? fit : 0.5; // on a phone, start closer and let them drag
-  const m = live();
-  const me = m && mine();
-  const [x, y] = k > fit && me ? at(folk(me).home).map((v) => v * 0.55) : [0, 0];
-  return settle({ k, x: w / 2 - (x - BOX.x) * k, y: h / 2 - (y - BOX.y) * k });
-}
-function applyView() {
-  const v = D.view;
-  if (!v) return;
-  $('#co-world').setAttribute('transform', `translate(${v.x - BOX.x * v.k} ${v.y - BOX.y * v.k}) scale(${v.k})`);
-  $('#co-map').classList.toggle('near', v.k >= 0.85);
-  syncFx();
-}
-function zoomAt(k, px, py) {
-  const v = D.view;
-  const to = clamp(k, fitK(), 2.6);
-  const f = to / v.k;
-  D.view = settle({ k: to, x: px - (px - v.x) * f, y: py - (py - v.y) * f });
-  D.moved = true;
-  applyView();
-}
-/** Bring a hex into view if it's off screen (phones). */
-function show(h) {
-  const v = D.view;
-  if (!v || !h || !at(h) || v.k <= D.fit * 1.01 || D.pointers.size) return;
-  const { w, h: hh } = host();
-  const [x, y] = at(h);
-  const sx = v.x + (x - BOX.x) * v.k;
-  const sy = v.y + (y - BOX.y) * v.k;
-  if (sx > 40 && sx < w - 40 && sy > 40 && sy < hh * 0.62) return;
-  const goal = settle({ k: v.k, x: w / 2 - (x - BOX.x) * v.k, y: hh * 0.4 - (y - BOX.y) * v.k });
-  const from = { ...v };
-  const t0 = performance.now();
-  D.moved = true;
-  cancelAnimationFrame(D.raf);
-  const step = (now) => {
-    if (!D) return;
-    const t = Math.min(1, (now - t0) / 340);
-    const e = 1 - (1 - t) ** 3;
-    D.view = { k: v.k, x: from.x + (goal.x - from.x) * e, y: from.y + (goal.y - from.y) * e };
-    applyView();
-    if (t < 1) D.raf = requestAnimationFrame(step);
-  };
-  D.raf = requestAnimationFrame(step);
-}
-
-const spot = (e) => { const b = $('#co-map').getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
-const INSIDE = '.co-tray, .co-zoom, .co-mid, .co-matbtn, .co-battle';
-function onDown(e) {
-  if (e.target.closest(INSIDE)) return;
-  D.pointers.set(e.pointerId, spot(e));
-  if (D.pointers.size === 1) { D.dragged = false; D.grab = { ...spot(e), view: { ...D.view } }; }
-  if (D.pointers.size === 2) {
-    const [a, b] = [...D.pointers.values()];
-    D.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: D.view.k };
-    D.dragged = true;
-  }
-}
-function onMove(e) {
-  if (!D.pointers.has(e.pointerId)) return;
-  D.pointers.set(e.pointerId, spot(e));
-  if (D.pointers.size === 2 && D.pinch) {
-    const [a, b] = [...D.pointers.values()];
-    zoomAt(D.pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / D.pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2);
-    return;
-  }
-  const q = spot(e);
-  const [dx, dy] = [q.x - D.grab.x, q.y - D.grab.y];
-  if (!D.dragged && Math.hypot(dx, dy) < 8) return;
-  D.dragged = true;
-  cancelAnimationFrame(D.raf);
-  D.moved = true;
-  D.view = settle({ k: D.grab.view.k, x: D.grab.view.x + dx, y: D.grab.view.y + dy });
-  applyView();
-}
-function onUp(e) {
-  D.pointers.delete(e.pointerId);
-  if (D.pointers.size < 2) D.pinch = null;
-  if (D.pointers.size === 1) D.grab = { ...[...D.pointers.values()][0], view: { ...D.view } };
-}
-function onWheel(e) {
-  if (e.target.closest('.co-tray, .co-mid')) return;
-  e.preventDefault();
-  const q = spot(e);
-  zoomAt(D.view.k * Math.exp(-clamp(e.deltaY, -60, 60) * 0.006), q.x, q.y);
-}
+/** Bring a hex into view if it's off screen. */
+const show = (h) => { const l = D.lens; if (h && at(h) && l.view && l.view.k > l.fit * 1.05) l.show([at(h)[0] - BOX.x, at(h)[1] - BOX.y]); };
 
 // ===================================================================== state
 export function onState(st, prev) {
@@ -347,7 +264,7 @@ const kindsLeft = (p) => Object.keys(R.BUILDINGS).filter((k) => !Object.values(l
 // ===================================================================== render
 export function render(st) {
   D.st = st;
-  if (!D.view) layout();
+  if (!D.lens.view) layout();
   const m = live(st);
   $('#co-pill').textContent = m ? `Round ${m.round_no}${m.rounds ? ` of ${m.rounds}` : ''}` : 'Colossus';
   $('#co-pill2').textContent = m ? R.SURVEYS[m.survey][0] : `${plural(st.players.length + Math.min(st.room.settings.robots, 6 - st.players.length), 'player')}`;
@@ -470,8 +387,9 @@ function renderMap(st) {
 }
 
 function syncFx() {
-  if (!D?.fx || !D.view) return;
-  D.fx.sync({ view: D.view, box: BOX, things: D.things, slide: D.slide, homes: homesOn(), sel: D.unit ? `${D.st?.me}-${D.unit[0] === 'W' ? D.sel : D.unit}` : null, colours: COLOUR, battle: D.st && live() ? live().battle?.at : null });
+  if (!D?.fx || !D.lens?.view) return;
+  const m = D.st && live();
+  D.fx.sync({ view: D.lens.view, tilt: D.lens.tilt, distance: D.lens.distance, late: Math.max(0, ...(m?.players || []).map((p) => p.stars.length)), box: BOX, things: D.things, slide: D.slide, homes: homesOn(), sel: D.unit ? `${D.st?.me}-${D.unit[0] === 'W' ? D.sel : D.unit}` : null, colours: COLOUR, battle: D.st && live() ? live().battle?.at : null });
 }
 function homesOn() {
   const m = D.st && live();
@@ -589,10 +507,10 @@ function renderTray(st) {
 
 /** Sit at whichever edge of the map hides fewer of the territories that can be tapped. */
 function keepClear(el, cls, st) {
-  if (cls || !D.view) return;
-  const { w, h } = host();
-  const { x, y, k } = D.view;
-  const spots = Object.entries(targets(st)).filter(([, c]) => /^(go|can|foe|on)/.test(c)).map(([id]) => [x + (at(id)[0] - BOX.x) * k, y + (at(id)[1] - BOX.y) * k]);
+  if (cls || !D.lens.view) return;
+  const { w, h } = D.lens.size;
+  const { k } = D.lens.view;
+  const spots = Object.entries(targets(st)).filter(([, c]) => /^(go|can|foe|on)/.test(c)).map(([id]) => { const q = D.lens.spot([at(id)[0] - BOX.x, at(id)[1] - BOX.y]); return [q.x, q.y]; });
   const [tw, th, r] = [el.offsetWidth / 2, el.offsetHeight + 8, S * k * 0.7];
   const hidden = (top) => spots.filter(([a, b]) => Math.abs(a - w / 2) < tw + r && (top ? b < th + r : b > h - th - r)).length;
   el.classList.toggle('up', hidden(true) < hidden(false));
@@ -1007,8 +925,8 @@ export function onClick(t) {
   const m = live(st);
   const l = st.legal;
   switch (g) {
-    case 'hex': if (D.dragged) { D.dragged = false; return true; } tap(t.dataset.h); return true;
-    case 'zoom': { const { w, h } = host(); zoomAt(D.view.k * (t.dataset.d === '1' ? 1.4 : 1 / 1.4), w / 2, h / 2); return true; }
+    case 'hex': if (!D.lens.tookDrag()) tap(t.dataset.h); return true;
+    case 'zoom': D.lens.zoom(D.lens.view.k * (t.dataset.d === '1' ? 1.4 : 1 / 1.4)); return true;
     case 'peek': D.peek = D.peek === t.dataset.p ? null : t.dataset.p; D.mat = false; break;
     case 'mat': D.mat = !D.mat; D.peek = null; break;
     case 'closemat': D.mat = false; D.peek = null; break;
@@ -1073,7 +991,7 @@ export function onKey(e) {
   const st = D.st;
   const l = st.legal;
   const k = e.key.toLowerCase();
-  if (k === '+' || k === '=' || k === '-') { const { w, h } = host(); zoomAt(D.view.k * (k === '-' ? 1 / 1.3 : 1.3), w / 2, h / 2); return true; }
+  if (k === '+' || k === '=' || k === '-') { D.lens.zoom(D.lens.view.k * (k === '-' ? 1 / 1.3 : 1.3)); return true; }
   if (k === 'escape') { if (D.peek || D.mat) { D.peek = null; D.mat = false; } else if (live().phase === 'pick' || D.sure) Object.assign(D, fresh()); else { D.unit = D.sel = null; } repaint(); return true; }
   if (!l) return false;
   if (l.kind === 'pick' && '12345'.includes(k)) { choose(Number(k) - 1); repaint(); return true; }
@@ -1101,17 +1019,7 @@ export function tick(now) {
 }
 
 export function layout() {
-  const el = $('#co-map');
-  if (!el || !D) return;
-  const { w, h } = host();
-  if (w < 40 || h < 40) return;
-  const was = D.box;
-  const whole = !D.view || D.view.k <= D.fit * 1.01; // showing all of it: keep it that way
-  D.box = { w, h };
-  D.fit = fitK();
-  if (whole || !D.moved || D.view.k < D.fit) { cancelAnimationFrame(D.raf); D.view = firstView(); }
-  else settle(Object.assign(D.view, { x: D.view.x + (w - was.w) / 2, y: D.view.y + (h - was.h) / 2 }));
-  applyView();
+  D?.lens.layout();
 }
 
 // ===================================================================== saves

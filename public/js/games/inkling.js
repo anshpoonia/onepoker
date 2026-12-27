@@ -96,6 +96,7 @@ export function mount(c) {
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = PILLS_HTML;
   D.fx = open3D($('#ik-boardwrap'), 'pencil');
+  D.desk = open3D($('#ik-boardwrap'), 'desk', { ready: () => queueMicrotask(layout) });
   const canvas = $('#ik-canvas');
   D.cx = canvas.getContext('2d', { willReadFrequently: true });
   clearCanvas();
@@ -115,6 +116,7 @@ export function unmount() {
     clearInterval(D.sendTimer);
     cancelAnimationFrame(D.raf);
     D.fx.close();
+    D.desk.close();
   }
   D = null;
   ctx = null;
@@ -698,12 +700,15 @@ export function layout() {
   const board = $('#ik-board');
   if (!wrap || !board) return;
   const Wd = wrap.clientWidth;
-  const Hd = wrap.clientHeight;
-  let w = Math.min(Wd, (Hd * 4) / 3);
+  let Hd = wrap.clientHeight;
+  const desk = D.desk?.live && Wd > 640 && Hd > 380; // leave some of the desk to be seen
+  if (desk) Hd -= 64;
+  let w = Math.min(Wd - (desk ? 90 : 0), (Hd * 4) / 3);
   let h = (w * 3) / 4;
   if (h > Hd) { h = Hd; w = (h * 4) / 3; }
   board.style.width = `${Math.max(200, Math.floor(w))}px`;
   board.style.height = `${Math.max(150, Math.floor(h))}px`;
+  D.desk?.sync();
 }
 
 // ===================================================================== input

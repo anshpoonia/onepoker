@@ -10,6 +10,7 @@
 .table.bluff-table.portrait .felt-mark { display: none; }
 .bz-center { gap: 8px; color: var(--soft); text-align: center; }
 .table.bluff-table.portrait .bz-center { width: 92%; }
+.leaning .table.bluff-table.portrait .bz-center { width: 56%; }
 .bz-center .big { font-size: 18px; font-weight: 700; color: var(--bright); text-shadow: 0 2px 8px rgba(0,0,0,.45); }
 .bz-center .big b { color: var(--gold); }
 .bz-center .sub { color: rgba(255,255,255,.75); font-size: 13.5px; }

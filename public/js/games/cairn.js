@@ -4,14 +4,16 @@
 import { $, clamp, esc, setHTML, storage } from '../util.js';
 import { sfx } from '../sound.js';
 import { open3D } from '../stage.js';
+import { Lens } from '../lens.js';
 import { winsText } from '../match.js';
 import * as R from '../cairn/data.js';
-import { BOX, SITES, SPOT, WELL, hire, inGorge, isCamp, landings, short, stepY, waysOf } from '../cairn/map.js';
+import { levelOf, BOX, SITES, SPOT, WELL, hire, inGorge, isCamp, landings, short, stepY, waysOf } from '../cairn/map.js';
 import { COLOUR, I, INK, beast, building, face, paneIcon, picture } from '../cairn/art.js';
 import { bag, cap, cardName, crewName, glyphs, good, goods, kindOf, list, plural, say, sentence, signs, siteName, travel, wardenName } from '../cairn/words.js';
 
 export const meta = {
   id: 'cairn',
+  wide: true, // the board wants the room
   title: 'Cairn',
   icon: '🏔️',
   blurb: 'A lost city, high in the mountains, and five days before the pass closes. Build a deck of gear and relics, send scouts into the ruins, settle what guards them, and be first to the gate at the bottom of the stair. Friends, robots, or both.',
@@ -37,7 +39,7 @@ const ROOT_HTML = `
       <nav class="fa-tabs" id="fa-tabs"></nav>
       <div class="fa-city" id="fa-city">
         <div class="fa-world" id="fa-world"></div>
-        <div class="fa-zoom"><button class="icon-btn" data-g="zoom" data-d="1" aria-label="Zoom in">+</button><button class="icon-btn" data-g="zoom" data-d="-1" aria-label="Zoom out">−</button></div>
+        <div class="fa-zoom" data-hold><button class="icon-btn" data-g="zoom" data-d="1" aria-label="Zoom in">+</button><button class="icon-btn" data-g="zoom" data-d="-1" aria-label="Zoom out">−</button></div>
         <div class="fa-news" id="fa-news" aria-live="polite"></div>
       </div>
       <section class="fa-stair" id="fa-stair"><div class="fa-well" id="fa-well"></div></section>
@@ -60,15 +62,12 @@ const fresh = () => ({ sel: null, pay: null, pick: null });
 
 export function mount(c) {
   ctx = c;
-  D = { st: null, view: null, pointers: new Map(), key: '', tab: 'city', peek: null, wall: false, ...fresh() };
+  D = { st: null, key: '', tab: 'city', peek: null, wall: false, ...fresh() };
   c.root.innerHTML = ROOT_HTML;
   c.dock.innerHTML = DOCK_HTML;
   c.pills.innerHTML = '<span class="pill" id="fa-pill"></span><span class="pill subtle" id="fa-pill2"></span>';
   const city = $('#fa-city');
-  city.addEventListener('pointerdown', onDown);
-  city.addEventListener('pointermove', onMove);
-  for (const e of ['pointerup', 'pointercancel', 'pointerleave']) city.addEventListener(e, onUp);
-  city.addEventListener('wheel', onWheel, { passive: false });
+  D.lens = new Lens(city, $('#fa-world'), { box: BOX, tilt: 36, most: 2.4, depth: true, first: firstView, room: () => ({ top: Math.min(76, city.clientHeight * 0.13), bottom: 4, left: 4, right: 4 }), change: () => syncFx() });
   $('#fa-file').addEventListener('change', (e) => onFile(e.target));
   D.fx = open3D(city, 'cairn', {});
   D.size = new ResizeObserver(() => layout());
@@ -107,99 +106,16 @@ export const seatEl = (pid) => document.querySelector(`.fa-team[data-p="${pid}"]
 export function title(st) { return st.legal ? '● Your turn' : null; }
 
 // ===================================================================== the view of the city
-const host = () => { const el = $('#fa-city'); return { w: el.clientWidth, h: el.clientHeight }; };
-const fitK = () => { const { w, h } = host(); return Math.min((w - 4) / BOX.w, (h - 4) / BOX.h); };
-function settle(v) { // keep the city on screen
-  const { w, h } = host();
-  const [mw, mh] = [BOX.w * v.k, BOX.h * v.k];
-  v.x = mw <= w ? (w - mw) / 2 : clamp(v.x, w - mw - 12, 12);
-  v.y = mh <= h && !D.slack ? (h - mh) / 2 : clamp(v.y, h - Math.max(mh, h) - 12 - (D.slack || 0), 12);
-  return v;
-}
-function firstView() {
-  const { w, h } = host();
-  const fit = fitK();
-  const k = fit >= 0.6 ? Math.min(fit, 1.5) : 0.8; // on a phone, start close enough to read and let them drag
-  return settle({ k, x: w / 2 - BOX.w * k * (k > fit ? 0.32 : 0.5), y: k > fit ? 0 : h / 2 - (BOX.h * k) / 2 });
-}
-function applyView() {
-  const v = D.view;
-  if (!v) return;
-  $('#fa-world').style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
-  syncFx();
-}
-function zoomAt(k, px, py) {
-  const v = D.view;
-  const to = clamp(k, Math.min(fitK(), 1.5), 2.4);
-  const f = to / v.k;
-  D.view = settle({ k: to, x: px - (px - v.x) * f, y: py - (py - v.y) * f });
-  D.moved = true;
-  applyView();
+/** On a phone, start close enough to read, and let them drag. */
+function firstView(all, lens) {
+  if (all.k >= 0.6) return all;
+  const { w, h } = lens.size;
+  const k = 0.8;
+  const q = lens.under(w / 2, h / 2);
+  return lens.settle({ k, x: q.x - BOX.w * k * 0.32, y: q.y - BOX.h * k * 0.42 });
 }
 /** Bring a place into view if it's off screen (phones). */
-function show(id) {
-  const v = D.view;
-  const p = SPOT[id];
-  if (!v || !p || v.k <= D.fit * 1.01 || D.pointers.size) return;
-  const { w, h } = host();
-  const [sx, sy] = [v.x + p[0] * v.k, v.y + p[1] * v.k];
-  if (sx > 60 && sx < w - 60 && sy > 60 && sy < h * 0.7) return;
-  glide(settle({ k: v.k, x: w / 2 - p[0] * v.k, y: h * 0.45 - p[1] * v.k }));
-}
-function glide(goal) {
-  const v = D.view;
-  const from = { ...v };
-  const t0 = performance.now();
-  D.moved = true;
-  cancelAnimationFrame(D.raf);
-  const step = (now) => {
-    if (!D) return;
-    const t = Math.min(1, (now - t0) / 340);
-    const e = 1 - (1 - t) ** 3;
-    D.view = { k: v.k, x: from.x + (goal.x - from.x) * e, y: from.y + (goal.y - from.y) * e };
-    applyView();
-    if (t < 1) D.raf = requestAnimationFrame(step);
-  };
-  D.raf = requestAnimationFrame(step);
-}
-const spot = (e) => { const b = $('#fa-city').getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
-function onDown(e) {
-  if (e.target.closest('.fa-zoom')) return;
-  D.pointers.set(e.pointerId, spot(e));
-  if (D.pointers.size === 1) { D.dragged = false; D.grab = { ...spot(e), view: { ...D.view } }; }
-  if (D.pointers.size === 2) {
-    const [a, b] = [...D.pointers.values()];
-    D.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: D.view.k };
-    D.dragged = true;
-  }
-}
-function onMove(e) {
-  if (!D.pointers.has(e.pointerId)) return;
-  D.pointers.set(e.pointerId, spot(e));
-  if (D.pointers.size === 2 && D.pinch) {
-    const [a, b] = [...D.pointers.values()];
-    zoomAt(D.pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / D.pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2);
-    return;
-  }
-  const q = spot(e);
-  const [dx, dy] = [q.x - D.grab.x, q.y - D.grab.y];
-  if (!D.dragged && Math.hypot(dx, dy) < 8) return;
-  D.dragged = true;
-  cancelAnimationFrame(D.raf);
-  D.moved = true;
-  D.view = settle({ k: D.grab.view.k, x: D.grab.view.x + dx, y: D.grab.view.y + dy });
-  applyView();
-}
-function onUp(e) {
-  D.pointers.delete(e.pointerId);
-  if (D.pointers.size < 2) D.pinch = null;
-  if (D.pointers.size === 1) D.grab = { ...[...D.pointers.values()][0], view: { ...D.view } };
-}
-function onWheel(e) {
-  e.preventDefault();
-  const q = spot(e);
-  zoomAt(D.view.k * Math.exp(-clamp(e.deltaY, -60, 60) * 0.006), q.x, q.y);
-}
+const show = (id, cover = 0) => { const l = D.lens; if (SPOT[id] && l.view && l.view.k > l.fit * 1.05) l.show([SPOT[id][0], SPOT[id][1] + 20], cover); };
 
 // ===================================================================== state
 const AT = { dive: 'city', settle: 'city', again: 'city', home: 'city', buy: 'wagon', borrow: 'wagon', recruit: 'wagon', study: 'stair' }; // where each step is answered
@@ -274,7 +190,7 @@ export function render(st) {
   renderMat(st);
   renderMid(st);
   renderDock(st);
-  if (!D.view) layout();
+  if (!D.lens.view) layout();
   // the stair is taller than a phone: open it where your next step is
   if (D.tab === 'stair' && D.shown !== 'stair') {
     const box = $('#fa-stair');
@@ -360,13 +276,13 @@ function renderCity(st) {
   setHTML(el, `<div class="land"><i class="t1"></i><i class="t2"></i><i class="t3"></i><i class="mist"></i></div>${SITES.map((id) => {
     const [x, y] = SPOT[id];
     const lit = last && last.site === id && ['trek', 'find', 'again', 'settle'].includes(last.kind) && m.seq - last.n < 2;
-    return `<button class="fa-site ${isCamp(id) ? 'camp' : inGorge(id) ? 'gorge' : 'ledge'}${m && !isCamp(id) && !m.spots[id].tile ? ' lost' : ''} ${goal[id] || ''}${lit ? ' lit' : ''}" style="left:${x}px;top:${y}px" data-g="site" data-k="${id}">${plaque(id, m, st)}</button>`;
+    return `<button class="fa-site ${isCamp(id) ? 'camp' : inGorge(id) ? 'gorge' : 'ledge'}${m && !isCamp(id) && !m.spots[id].tile ? ' lost' : ''} ${goal[id] || ''}${lit ? ' lit' : ''}" style="left:${x}px;top:${y}px;--z:${levelOf(id)}px" data-g="site" data-k="${id}">${plaque(id, m, st)}</button>`;
   }).join('')}`);
   syncFx();
 }
 
 function syncFx() {
-  if (!D?.fx || !D.view) return;
+  if (!D?.fx || !D.lens?.view) return;
   const m = D.st && live();
   const scouts = [];
   if (m) {
@@ -374,7 +290,7 @@ function syncFx() {
     for (const p of m.players) p.scouts.forEach((d, i) => { if (d) { seen[d] = (seen[d] || 0) + 1; scouts.push({ key: `${p.id}-${i}`, site: d, n: seen[d], banner: p.banner }); } });
   }
   D.fx.sync({
-    view: D.view, day: m?.day || 1, scouts, colours: COLOUR, last: m?.last, seq: m?.seq,
+    view: D.lens.view, tilt: D.lens.tilt, distance: D.lens.distance, day: m?.day || 1, scouts, colours: COLOUR, last: m?.last, seq: m?.seq,
     sites: SITES.map((id) => ({ id, tile: isCamp(id) ? id : m?.spots[id].tile || '?', warden: m?.spots[id]?.warden || null })),
     sel: D.sel?.t === 'site' ? D.sel.k : null,
   });
@@ -500,13 +416,9 @@ function renderTray(st) {
 /** Don't cover the place that's being talked about. */
 function keepClear(el) {
   const k = el.offsetHeight && D.sel?.t === 'site' && D.mode !== 'all' ? D.sel.k : null;
-  if (!D.view || (!k && !D.slack)) return;
-  if (!k) { D.slack = 0; glide(settle({ ...D.view })); return; }
-  const over = D.view.y + (SPOT[k][1] + 78) * D.view.k - (host().h - el.offsetHeight - 14); // how much of its sign is covered
-  if (over <= 0) return;
-  D.slack = Math.max(D.slack || 0, el.offsetHeight + 20); // let the city slide further up than usual while the tray is open
-  D.moved = true;
-  glide(settle({ ...D.view, y: D.view.y - over }));
+  if (!D.lens.view) return;
+  if (k) { show(k, el.offsetHeight + 40); return; }
+  if (D.lens.slack) { D.lens.slack = 0; D.lens.glide(D.lens.settle({ ...D.lens.view })); }
 }
 
 function lookTray(st, m) {
@@ -781,8 +693,8 @@ export function onClick(t) {
   const i = Number(t.dataset.i);
   const l = st.legal;
   switch (g) {
-    case 'site': if (D.dragged) { D.dragged = false; return true; } tapSite(k); return true;
-    case 'zoom': { const { w, h } = host(); zoomAt(D.view.k * (t.dataset.d === '1' ? 1.35 : 1 / 1.35), w / 2, h / 2); return true; }
+    case 'site': if (!D.lens.tookDrag()) tapSite(k); return true;
+    case 'zoom': D.lens.zoom(D.lens.view.k * (t.dataset.d === '1' ? 1.35 : 1 / 1.35)); return true;
     case 'tab': D.tab = k; D.side = k === 'city' ? D.side : k; break;
     case 'peek': Object.assign(D, fresh(), { peek: D.peek === t.dataset.p ? null : t.dataset.p, wall: false }); break;
     case 'mydeck': Object.assign(D, fresh(), { peek: D.peek === st.me ? null : st.me, wall: false }); break;
@@ -841,7 +753,7 @@ export function onKey(e) {
   const st = D.st;
   const l = st.legal;
   const k = e.key.toLowerCase();
-  if (k === '+' || k === '=' || k === '-') { const { w, h } = host(); zoomAt(D.view.k * (k === '-' ? 1 / 1.3 : 1.3), w / 2, h / 2); return true; }
+  if (k === '+' || k === '=' || k === '-') { D.lens.zoom(D.lens.view.k * (k === '-' ? 1 / 1.3 : 1.3)); return true; }
   if (k === 'escape') { if (D.peek) D.peek = null; else Object.assign(D, fresh(), { wall: false }); repaint(); return true; }
   const tab = { c: 'city', r: 'wagon', s: 'stair' }[k];
   if (tab && !e.metaKey && !e.ctrlKey) { D.tab = tab; if (tab !== 'city') D.side = tab; repaint(); return true; }
@@ -880,17 +792,7 @@ export function layout(quiet = false) {
   // all at once if there's room; the city with one panel beside it; or one thing at a time
   const mode = !D.st || !live() ? 'tabs' : W >= 1000 && H >= 560 ? 'all' : W >= 860 && H >= 300 ? 'side' : 'tabs';
   if (mode !== D.mode) { D.mode = mode; wrap.dataset.mode = mode; if (D.st) renderTabs(D.st); }
-  const { w, h } = host();
-  if (w >= 40 && h >= 40) {
-    const was = D.box;
-    const whole = !D.view || D.view.k <= D.fit * 1.01; // showing all of it: keep it that way
-    if (!was || was.w !== w || was.h !== h) {
-      D.box = { w, h };
-      D.fit = Math.min(fitK(), 1.5);
-      if (whole || !D.moved || D.view.k < D.fit) { cancelAnimationFrame(D.raf); D.view = firstView(); } else settle(Object.assign(D.view, { x: D.view.x + (w - was.w) / 2, y: D.view.y + (h - was.h) / 2 }));
-      applyView();
-    }
-  }
+  D.lens.layout();
   const s = $('#fa-stair');
   if (s.clientWidth > 40) {
     const k = Math.min((s.clientWidth - 8) / WELL.w, mode === 'tabs' ? 1.25 : (s.clientHeight - 8) / WELL.h, 1.25);

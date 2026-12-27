@@ -39,7 +39,48 @@
 .ga-scene { display: none; position: relative; width: min(760px, 100%); height: 132px; border-radius: 14px; overflow: hidden; }
 .ga-scene.fx { display: block; }
 .ga-scene.off { display: none; }
-.ga-wrap:has(.ga-scene.fx:not(.off)) .ga-doors { visibility: hidden; }
+/* with 3D the house fills the window, and the rest floats over it */
+.ga-wrap:has(.ga-scene.fx) { overflow: visible; }
+.ga-wrap:has(.ga-scene.fx) > * { position: relative; }
+.ga-wrap:has(.ga-scene.fx) .ga-panel { position: static; }
+.ga-scene.fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; overflow: visible; border-radius: 0; pointer-events: none; }
+.ga-wrap:has(.ga-scene.fx) .ga-flash { position: absolute; }
+.ga-wrap:has(.ga-scene.fx) :is(.ga-meter, .ga-room) { position: relative; z-index: 1; }
+.ga-wrap:has(.ga-scene.fx:not(.off)) { grid-template-rows: auto minmax(0, 1fr) auto; }
+.ga-wrap:has(.ga-scene.fx:not(.off)) .ga-panel { grid-template-rows: auto minmax(0, 1fr); }
+.ga-wrap:has(.ga-scene.fx:not(.off)) .ga-room { align-self: end; }
+@media (max-width: 879px) { /* on a phone the prize is a strip, so the room can be seen */
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-card { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 12px; padding: 8px 12px; text-align: left; background: var(--glass); }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-card > :is(.ga-kicker, .ga-cash, .ga-split) { grid-column: 1; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-cash { font-size: 25px; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-split { display: none; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-extra { grid-column: 2; grid-row: 1 / 3; margin: 0; padding: 5px 8px; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-extra > span { font-size: 20px; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-extra small { font-size: 11.5px; display: block; line-height: 1.25; }
+}
+@media (min-width: 880px) { /* the crew on the left, the prize on the right, and nothing in front of the set */
+  .ga-wrap:has(.ga-scene.fx:not(.off)) { grid-template: "top top top" auto "crew meter prize" auto "crew . prize" minmax(0, 1fr) / 196px minmax(0, 1fr) 236px; column-gap: 16px; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-panel { display: contents; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-top { grid-area: top; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-meter { grid-area: meter; justify-self: center; width: min(560px, 100%); background: var(--glass); }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-room { grid-area: prize; align-self: start; width: 100%; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-crew { grid-area: crew; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-cash { font-size: 34px; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-card { padding: 12px 14px; background: var(--glass); }
+}
+@media (max-height: 520px) and (min-width: 640px) { /* a phone on its side: the same three columns, slimmer */
+  .ga-wrap:has(.ga-scene.fx:not(.off)) { grid-template: "top top top" auto "crew meter prize" auto "crew . prize" minmax(0, 1fr) / 128px minmax(0, 1fr) 156px; gap: 5px 10px; padding-block: 0; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-panel { display: contents; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-top { grid-area: top; min-height: 30px; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-meter { grid-area: meter; justify-self: center; width: 100%; padding: 4px 10px; background: var(--glass); }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-odds, .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-ticks { display: none; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-bar { height: 13px; margin-bottom: 4px; } .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-mlabel { font-size: 11.5px; margin-bottom: 4px; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-room { grid-area: prize; align-self: start; width: 100%; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-card { grid-template-columns: minmax(0, 1fr); } .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-extra { grid-column: 1; grid-row: auto; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-crew { grid-area: crew; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-mate { padding: 4px 7px; } .ga-wrap:has(.ga-scene.fx:not(.off)) .ga-st { min-height: 0; font-size: 11px; }
+  .ga-picks .ga-btn { grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 0 8px; padding: 7px; } .ga-picks .ga-btn .ic { font-size: 18px; } .ga-picks .ga-btn small { display: none; }
+}
 .ga-meter { width: min(760px, 100%); padding: 10px 14px 8px; border-radius: 14px; background: var(--ga-glass); border: 1px solid var(--line); }
 .ga-mlabel { font-size: 13.5px; color: var(--soft); text-align: center; margin-bottom: 8px; }
 .ga-mlabel b { color: var(--bright); font-variant-numeric: tabular-nums; }
